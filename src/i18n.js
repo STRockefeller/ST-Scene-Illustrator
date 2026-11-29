@@ -47,6 +47,7 @@ const ZH_TW = {
     '{scene} is missing a text anchor and could not be positioned automatically. Select a passage in the target message and analyze again, or use Manual mode to enter a prompt and choose the insertion paragraph.': '{scene} 缺少文字錨點，且無法自動定位。請在目標訊息中反白一段文字後重新分析，或使用「完全手動」輸入提示詞並指定插入段落。',
     'The model omitted the text anchor, so it was restored from the source paragraph. Check “Insert after paragraph” before inserting images (0 is the first paragraph).': '模型未提供文字錨點，已從原文段落自動補上。插入圖片前請確認「插入段落」（0 代表第一段）。',
     '{scene} is missing visible character data.': '{scene} 缺少可見角色資料。',
+    '{scene} must show at most one visible character. Reframe the scene to focus on one character and keep all others outside the frame.': '{scene} 最多只能有一名可見角色。請重新取景，聚焦其中一人，並讓其他角色完全留在畫面外。',
 };
 
 export function getUiLocale() {

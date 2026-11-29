@@ -106,6 +106,7 @@ export function validateAnalysis(data, paragraphCount, maxScenes = 3) {
         if (!String(scene.camera ?? '').trim()) errors.push(tr('{scene} is missing camera direction.', { scene: label }));
         if (!String(scene.anchorText ?? '').trim()) errors.push(tr('{scene} is missing a text anchor and could not be positioned automatically. Select a passage in the target message and analyze again, or use Manual mode to enter a prompt and choose the insertion paragraph.', { scene: label }));
         if (!Array.isArray(scene.visibleCharacters)) errors.push(tr('{scene} is missing visible character data.', { scene: label }));
+        else if (scene.visibleCharacters.length > 1) errors.push(tr('{scene} must show at most one visible character. Reframe the scene to focus on one character and keep all others outside the frame.', { scene: label }));
 
     });
     return errors;

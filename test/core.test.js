@@ -37,6 +37,31 @@ test('accepts a complete camera-visible scene', () => {
     assert.deepEqual(validateAnalysis({ scenes: [validScene()], characterUpdates: [] }, 2, 3), []);
 });
 
+test('rejects multiple visible characters instead of silently dropping them', () => {
+    const scene = validScene();
+    scene.visibleCharacters.push({ ...scene.visibleCharacters[0], name: 'Alice' });
+    const payload = coerceAnalysisPayload({ scenes: [scene], characterUpdates: [] });
+    const errors = validateAnalysis(payload, 2, 3);
+    assert.equal(errors.length, 1);
+    assert.match(errors[0], /at most one visible character|最多只能有一名可見角色/);
+    assert.equal(payload.scenes[0].visibleCharacters.length, 2);
+});
+
+test('allows zero or one visible character while preserving multiple character updates', () => {
+    for (const visibleCharacters of [[], validScene().visibleCharacters]) {
+        const updates = [
+            { name: '林曉', hair: 'ponytail' },
+            { name: 'Alice', clothing: 'red coat' },
+        ];
+        const payload = { scenes: [{ ...validScene(), visibleCharacters }], characterUpdates: updates };
+        assert.deepEqual(validateAnalysis(payload, 2, 3), []);
+        const normalized = normalizeAnalysis(payload, ['第一段', '第二段'], 1);
+        const state = mergeCharacterUpdates({}, normalized.characterUpdates);
+        assert.equal(state['林曉'].hair, 'ponytail');
+        assert.equal(state.Alice.clothing, 'red coat');
+    }
+});
+
 test('missing anchors recover from the indexed source without requiring model repair', () => {
     for (const anchorText of [undefined, null, '', '  ']) {
         const paragraphs = ['第一段。', '她回頭看向窗外。'];
