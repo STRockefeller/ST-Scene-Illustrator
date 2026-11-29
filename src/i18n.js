@@ -1,4 +1,8 @@
 const ZH_TW = {
+    'Working…': '處理中…',
+    'Generating images…': '正在生成圖片…',
+    'Cancel task': '取消工作',
+    'Canceling… Waiting for the current request to finish.': '正在取消…請稍候目前請求結束。',
     'Subject for reanalysis': '重新分析的指定角色',
     'Automatic subject': '自動判斷角色',
     'Add / edit character state': '新增／編輯角色狀態',

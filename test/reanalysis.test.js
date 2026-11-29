@@ -21,6 +21,7 @@ function harness(responses) {
     const errors = [];
     const card = { closest: () => overlay, querySelector: () => ({ value: 'Alice' }), replaceWith: value => { replacement = value; } };
     const globals = { ...core, ...prompts, AbortController, DOMException,
+        showBusyIndicator: () => ({ close() {}, update() {} }), cancelActiveJob: () => {},
         activeJob: null, tr: value => value, getContext: () => context, getChatState: () => state,
         syncSceneFromCard: () => {}, collectCharacterReference: async () => 'reference', collectChatContext: () => 'context',
         requestAnalysis: async prompt => { requests.push(prompt); return responses(requests.length, globals); },

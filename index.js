@@ -11,7 +11,7 @@ import {
 } from './src/core.js';
 import { ANALYSIS_SCHEMA, SYSTEM_PROMPT, buildAnalysisPrompt, buildRepairPrompt } from './src/prompts.js';
 import { localizeSettings, tr } from './src/i18n.js';
-import { compactButtons } from './src/ui.js';
+import { compactButtons, showBusyIndicator } from './src/ui.js';
 
 let settings = normalizeSettings();
 let activeJob = null;
@@ -150,7 +150,7 @@ async function analyzeMessage(messageId, selectionText) {
 
     const controller = new AbortController();
     activeJob = { kind: 'analysis', controller, cancelled: false };
-    toastr.info(tr('Analyzing scenes and character state…'), 'Scene Illustrator');
+    const busy = showBusyIndicator(tr('Analyzing scenes and character state…'), cancelActiveJob);
     try {
         const chatState = getChatState(context);
         const prompt = buildAnalysisPrompt({
@@ -179,7 +179,7 @@ async function analyzeMessage(messageId, selectionText) {
         openWorkbench(messageId, analysis.scenes);
     } catch (error) {
         if (error.name !== 'AbortError') { console.error(error); toastr.error(error.message, tr('Scene analysis failed')); }
-    } finally { activeJob = null; }
+    } finally { activeJob = null; busy.close(); }
 }
 
 async function requestAnalysis(userPrompt, signal) {
@@ -367,6 +367,7 @@ async function reanalyzeScene(card, scene, index) {
     controls.forEach(([element]) => { element.disabled = !element.matches('.si-cancel-job, .si-close'); });
     const progress = overlay.querySelector('.si-progress');
     progress.textContent = tr('Analyzing scenes and character state…');
+    const busy = showBusyIndicator(progress.textContent, cancelActiveJob);
     try {
         const state = getChatState(context);
         if (subjectName && !Object.hasOwn(state.characters, subjectName)) throw new Error(tr('The selected character no longer exists.'));
@@ -401,6 +402,7 @@ async function reanalyzeScene(card, scene, index) {
     } finally {
         controls.forEach(([element, disabled]) => { element.disabled = disabled; });
         activeJob = null;
+        busy.close();
     }
 }
 
@@ -449,6 +451,7 @@ async function generateCandidates(overlay, scenes) {
         updateActualPromptPreview(card, scene);
         activeJob.frozenPrompts.add(scene.actualPrompt);
     });
+    const busy = showBusyIndicator(tr('Generating images…'), cancelActiveJob);
     try {
         // Freeze official processing so the reviewed prompt is the exact prompt used by every candidate.
         sd.free_extend = false;
@@ -463,6 +466,7 @@ async function generateCandidates(overlay, scenes) {
             const card = overlay.querySelector(`[data-scene-id="${CSS.escape(scene.id)}"]`);
             renderCandidates(card, scene);
             progress.textContent = tr('Batch generating {title}: {count} candidates use the same fixed prompt (total progress {done}/{total})', { title: scene.title, count: settings.candidateCount, done, total });
+            busy.update(progress.textContent);
             const jobs = Array.from({ length: settings.candidateCount }, () => generateOneCandidate(scene));
             const results = await Promise.allSettled(jobs);
             if (activeJob.cancelled) throw new DOMException('Cancelled', 'AbortError');
@@ -483,6 +487,7 @@ async function generateCandidates(overlay, scenes) {
     } finally {
         Object.assign(sd, original);
         activeJob = null;
+        busy.close();
     }
 }
 
