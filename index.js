@@ -172,6 +172,7 @@ async function analyzeMessage(messageId, selectionText) {
         }
         if (activeJob?.cancelled || getContext().chatId !== sourceChatId) throw new DOMException('Chat changed', 'AbortError');
         const analysis = normalizeAnalysis(parsed, paragraphs, messageId);
+        for (const scene of analysis.scenes) scene.analysisSelection = selectionText || '';
         chatState.characters = mergeCharacterUpdates(chatState.characters, analysis.characterUpdates, grounding);
         chatState.lastAnalyzedMessageId = messageId;
         saveChatState(context, chatState);
@@ -295,6 +296,39 @@ function createSceneCard(scene, index) {
     card.className = 'si-scene-card';
     card.dataset.sceneId = scene.id;
     card.innerHTML = `<div class="si-scene-head"><strong></strong><label><input type="checkbox" class="si-enabled" checked> ${tr('Generate this scene')}</label></div><div class="si-scene-meta"><label>${tr('Insert after paragraph')}</label><input class="text_pole si-paragraph" type="number" min="0"><label>${tr('Prompt style')}</label><select class="text_pole si-style"><option value="direct">${tr('Direct description')}</option><option value="booru">Booru tags</option></select></div><label>${tr('Direct description prompt')}<textarea class="text_pole si-direct"></textarea></label><label>Booru tags<textarea class="text_pole si-booru"></textarea></label><label>Negative prompt<textarea class="text_pole si-negative"></textarea></label><details class="si-actual-prompt" open><summary>${tr('Fixed prompt sent to the image model')}</summary><div><b>Positive</b><pre class="si-actual-positive"></pre><b>Negative</b><pre class="si-actual-negative"></pre></div></details><div class="si-candidates"></div>`;
+    const reanalysis = document.createElement('div');
+    reanalysis.className = 'si-reanalysis';
+    reanalysis.innerHTML = `<label>${tr('Subject for reanalysis')}<select class="text_pole si-subject"></select></label><button class="menu_button si-edit-subject">${tr('Add / edit character state')}</button><button class="menu_button si-reanalyze">${tr('Reanalyze scene')}</button><small>${tr('Selected character becomes the sole subject. Unknown details remain omitted.')}</small>`;
+    card.querySelector('.si-scene-meta').after(reanalysis);
+    const subjectSelect = reanalysis.querySelector('.si-subject');
+    const populateSubjects = () => {
+        const selected = scene.subjectName || '';
+        subjectSelect.replaceChildren(new Option(tr('Automatic subject'), ''));
+        for (const name of Object.keys(getChatState(getContext()).characters)) subjectSelect.add(new Option(name, name));
+        subjectSelect.value = Object.hasOwn(getChatState(getContext()).characters, selected) ? selected : '';
+        scene.subjectName = subjectSelect.value;
+    };
+    populateSubjects();
+    subjectSelect.addEventListener('change', () => { scene.subjectName = subjectSelect.value; });
+    reanalysis.querySelector('.si-edit-subject').addEventListener('click', () => {
+        if (activeJob) return toastr.warning(tr('A job is already in progress.'));
+        const workbench = card.closest('.scene-illustrator-overlay');
+        syncScenesFromWorkbench(workbench, workbench._sceneData);
+        const chatId = getContext().chatId;
+        workbench.remove();
+        openCharacterStateEditor(() => {
+            if (getContext().chatId !== chatId) return;
+            document.body.append(workbench);
+            workbench.querySelectorAll('.si-subject').forEach(select => {
+                const value = select.value;
+                select.replaceChildren(new Option(tr('Automatic subject'), ''));
+                for (const name of Object.keys(getChatState(getContext()).characters)) select.add(new Option(name, name));
+                select.value = [...select.options].some(option => option.value === value) ? value : '';
+                select.dispatchEvent(new Event('change'));
+            });
+        });
+    });
+    reanalysis.querySelector('.si-reanalyze').addEventListener('click', () => reanalyzeScene(card, scene, index));
     card.querySelector('strong').textContent = `${index + 1}. ${scene.title}`;
     if (scene.anchorRecovered) {
         const notice = document.createElement('p');
@@ -315,6 +349,59 @@ function createSceneCard(scene, index) {
     updateActualPromptPreview(card, scene);
     renderCandidates(card, scene);
     return card;
+}
+
+async function reanalyzeScene(card, scene, index) {
+    if (activeJob) return toastr.warning(tr('A job is already in progress.'));
+    const context = getContext();
+    const chatId = context.chatId;
+    const overlay = card.closest('.scene-illustrator-overlay');
+    syncSceneFromCard(card, scene);
+    const paragraphs = splitParagraphs(stripAllSceneMarkdown(context.chat?.[scene.messageId]?.mes || ''));
+    const selectionText = scene.analysisSelection || paragraphs[scene.paragraphIndex];
+    if (!selectionText) return toastr.error(tr('The target message has no text to analyze.'));
+    const subjectName = card.querySelector('.si-subject').value;
+    const controller = new AbortController();
+    activeJob = { kind: 'analysis', controller, cancelled: false };
+    const controls = [...overlay.querySelectorAll('button, input, select, textarea')].map(element => [element, element.disabled]);
+    controls.forEach(([element]) => { element.disabled = !element.matches('.si-cancel-job, .si-close'); });
+    const progress = overlay.querySelector('.si-progress');
+    progress.textContent = tr('Analyzing scenes and character state…');
+    try {
+        const state = getChatState(context);
+        if (subjectName && !Object.hasOwn(state.characters, subjectName)) throw new Error(tr('The selected character no longer exists.'));
+        const prompt = buildAnalysisPrompt({ selectionText, maxScenes: 1, paragraphs, subjectName,
+            characterState: state.characters, characterReference: await collectCharacterReference(context, scene.messageId),
+            chatContext: collectChatContext(context, scene.messageId) });
+        const grounding = { characters: state.characters, sourceText: selectionText, subjectName };
+        let raw = await requestAnalysis(prompt, controller.signal);
+        let parsed;
+        let errors;
+        try { parsed = coerceAnalysisPayload(parseAnalysisResponse(raw), paragraphs); errors = validateAnalysis(parsed, paragraphs.length, 1, grounding); }
+        catch (error) { errors = [error.message]; }
+        if (errors.length) {
+            raw = await requestAnalysis(buildRepairPrompt(typeof raw === 'string' ? raw : JSON.stringify(raw), errors, prompt), controller.signal);
+            parsed = coerceAnalysisPayload(parseAnalysisResponse(raw), paragraphs);
+            errors = validateAnalysis(parsed, paragraphs.length, 1, grounding);
+            if (errors.length) throw new Error(errors.join('\n'));
+        }
+        if (activeJob?.cancelled || getContext().chatId !== chatId || !overlay.isConnected) throw new DOMException('Canceled', 'AbortError');
+        const replacement = normalizeAnalysis(parsed, paragraphs, scene.messageId).scenes[0];
+        state.characters = mergeCharacterUpdates(state.characters, parsed.characterUpdates, grounding);
+        saveChatState(context, state);
+        Object.assign(scene, replacement, { id: scene.id, style: scene.style, enabled: scene.enabled, subjectName, analysisSelection: selectionText });
+        const newCard = createSceneCard(scene, index);
+        newCard.querySelector('.si-enabled').checked = scene.enabled;
+        card.replaceWith(newCard);
+        compactButtons(newCard);
+        progress.textContent = tr('Scene reanalyzed. Previous candidates were cleared.');
+    } catch (error) {
+        progress.textContent = '';
+        if (error.name !== 'AbortError') toastr.error(error.message, tr('Scene analysis failed'));
+    } finally {
+        controls.forEach(([element, disabled]) => { element.disabled = disabled; });
+        activeJob = null;
+    }
 }
 
 function syncSceneFromCard(card, scene) {
@@ -578,7 +665,8 @@ function openExistingScene(messageId, sceneId) {
     if (scene) openWorkbench(messageId, [structuredClone(scene)]);
 }
 
-function openCharacterStateEditor() {
+function openCharacterStateEditor(onReturn) {
+    const finish = () => { closeOverlay(); if (typeof onReturn === 'function') onReturn(); };
     const context = getContext();
     const state = getChatState(context);
     closeOverlay();
@@ -588,7 +676,7 @@ function openCharacterStateEditor() {
     const list = overlay.querySelector('.si-character-list');
     for (const [name, character] of Object.entries(state.characters)) list.append(createCharacterEditor(name, character));
     updateCharacterListEmptyState(list);
-    overlay.querySelector('.si-close').addEventListener('click', closeOverlay);
+    overlay.querySelector('.si-close').addEventListener('click', finish);
     overlay.querySelector('.si-add-character').addEventListener('click', () => {
         const existing = [...list.querySelectorAll('[data-character-name]')].map(input => input.value.trim());
         let index = 1;
@@ -603,14 +691,14 @@ function openCharacterStateEditor() {
         state.characters = {};
         state.lastAnalyzedMessageId = -1;
         saveChatState(context, state);
-        closeOverlay();
+        finish();
         toastr.info(tr('Reset complete. Add characters manually or let the next analysis rebuild them from available context.'));
     });
     overlay.querySelector('.si-save-state').addEventListener('click', () => {
         try {
             readCharacterEditors(overlay, state);
             saveChatState(context, state);
-            closeOverlay();
+            finish();
             toastr.success(tr('Character state saved.'));
         } catch (error) {
             toastr.error(error.message, tr('Could not save character state'));

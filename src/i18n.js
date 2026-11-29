@@ -1,4 +1,11 @@
 const ZH_TW = {
+    'Subject for reanalysis': '重新分析的指定角色',
+    'Automatic subject': '自動判斷角色',
+    'Add / edit character state': '新增／編輯角色狀態',
+    'Reanalyze scene': '重新分析此場景',
+    'Selected character becomes the sole subject. Unknown details remain omitted.': '指定角色將成為唯一主體；沒有依據的細節仍會省略。新增角色後，請在選單中選取。',
+    'The selected character no longer exists.': '指定角色已不存在，請重新選擇。',
+    'Scene reanalyzed. Previous candidates were cleared.': '場景已重新分析，舊候選圖已清除。',
     'Scene Illustrator': 'Scene Illustrator（場景圖像生成）',
     'Enable extension': '啟用 extension',
     'Analysis model': '分析模型', 'Current chat model': '目前聊天模型', 'Select a profile': '請選擇',

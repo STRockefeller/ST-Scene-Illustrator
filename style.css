@@ -90,3 +90,8 @@
 @media (prefers-reduced-motion: reduce) {
     .scene-illustrator-selection:hover { transform: none; }
 }
+
+.si-reanalysis { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .5rem; margin: .8rem 0; }
+.si-reanalysis label { flex: 1 1 14rem; }
+.si-reanalysis select { width: 100%; }
+.si-reanalysis small { flex-basis: 100%; opacity: .8; }

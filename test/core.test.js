@@ -206,3 +206,18 @@ test('repair request preserves original selection, state and references', () => 
     assert.ok(repair.includes(original));
     assert.ok(repair.includes('{bad}'));
 });
+
+
+test('designated subject is mandatory even when the passage omits the name', () => {
+    const grounding = { characters: { Alice: { hair: 'black' }, Bob: {} }, sourceText: 'She waves.', subjectName: 'Alice' };
+    const correct = { scenes: [{ visibleCharacters: [{ name: 'Alice' }] }], characterUpdates: [] };
+    assert.deepEqual(validateCharacterGrounding(correct, grounding), []);
+    for (const visibleCharacters of [[], [{ name: 'Bob' }]]) {
+        assert.ok(validateCharacterGrounding({ ...correct, scenes: [{ visibleCharacters }] }, grounding).length);
+    }
+    assert.ok(validateCharacterGrounding({ ...correct, characterUpdates: [{ name: 'Bob' }] }, grounding).length);
+    const prompt = buildAnalysisPrompt({ selectionText: 'She waves.', paragraphs: ['She waves.'], subjectName: 'Alice', characterState: grounding.characters, chatContext: '', characterReference: '' });
+    assert.match(prompt, /USER-DESIGNATED SUBJECT: "Alice"/);
+    assert.match(prompt, /Re-evaluate their CURRENT/);
+    assert.ok(buildRepairPrompt('{}', ['wrong subject'], prompt).includes(prompt));
+});

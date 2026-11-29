@@ -113,8 +113,13 @@ export function validateAnalysis(data, paragraphCount, maxScenes = 3, grounding)
     return errors;
 }
 
-export function validateCharacterGrounding(data, { characters = {}, sourceText = '' } = {}) {
+export function validateCharacterGrounding(data, { characters = {}, sourceText = '', subjectName = '' } = {}) {
     const errors = [];
+    if (subjectName) {
+        if (!Object.hasOwn(characters, subjectName)) errors.push('The designated subject must exist in character state.');
+        if (data.scenes?.length !== 1 || data.scenes.some(scene => scene.visibleCharacters?.length !== 1 || scene.visibleCharacters[0]?.name !== subjectName)) errors.push('Return exactly one scene whose sole visible character is the user-designated subject: ' + subjectName);
+        if ((data.characterUpdates ?? []).some(update => update.name !== subjectName)) errors.push('Update only the user-designated subject: ' + subjectName);
+    }
     const source = String(sourceText);
     const known = name => Object.hasOwn(characters, name);
     const updates = Array.isArray(data.characterUpdates) ? data.characterUpdates : [];
@@ -168,7 +173,7 @@ export function normalizeAnalysis(data, paragraphs, messageId) {
 
 export function mergeCharacterUpdates(current, updates, grounding) {
     if (grounding) {
-        const errors = validateCharacterGrounding({ scenes: [], characterUpdates: updates }, { ...grounding, characters: current ?? {} });
+        const errors = validateCharacterGrounding({ scenes: [], characterUpdates: updates }, { ...grounding, subjectName: '', characters: current ?? {} });
         if (errors.length) throw new Error(errors.join('\n'));
     }
     const next = structuredClone(current ?? {});

@@ -61,7 +61,10 @@ export function buildAnalysisPrompt(input) {
     const task = input.selectionText
         ? `The user selected this exact passage. Produce exactly one scene centered on it:\n${input.selectionText}`
         : `Select between 1 and ${input.maxScenes} visually important scenes from the target message.`;
-    return `${task}\n\nTARGET MESSAGE PARAGRAPHS (zero-based):\n${input.paragraphs.map((text, index) => `[${index}] ${text}`).join('\n')}\n\nCURRENT CHARACTER VISUAL STATE:\n${JSON.stringify(input.characterState, null, 2)}\n\nCHARACTER / PERSONA REFERENCE:\n${input.characterReference || '(none available)'}\n\nRECENT CHAT CONTEXT:\n${input.chatContext}\n\nReturn JSON matching the schema. Do not continue the story.\n\n${SCHEMA_GUIDE}`;
+    const subject = input.subjectName
+        ? `\n\nUSER-DESIGNATED SUBJECT: ${JSON.stringify(input.subjectName)}\nThe user explicitly selects this existing character as the sole visible subject, even when the passage uses pronouns or omits their name. Use the supplied state for this exact identity. Re-evaluate their CURRENT appearance, hair, clothing, condition and accessories against the target passage and context; preserve established facts unless explicitly changed, honor locks and custom fields, and omit unknown details. Return exactly one scene with visibleCharacters containing exactly this canonical name. Both image prompts must explicitly describe this character as the sole visible subject, using supported visual traits and current action. Do not choose an empty room or another person. Update only this character, only for evidenced changes in the target passage; return an empty characterUpdates array if nothing changed. Do not add negative tags that exclude the selected subject (such as no humans, people, or characters).`
+        : '';
+    return `${task}${subject}\n\nTARGET MESSAGE PARAGRAPHS (zero-based):\n${input.paragraphs.map((text, index) => `[${index}] ${text}`).join('\n')}\n\nCURRENT CHARACTER VISUAL STATE:\n${JSON.stringify(input.characterState, null, 2)}\n\nCHARACTER / PERSONA REFERENCE:\n${input.characterReference || '(none available)'}\n\nRECENT CHAT CONTEXT:\n${input.chatContext}\n\nReturn JSON matching the schema. Do not continue the story.\n\n${SCHEMA_GUIDE}`;
 }
 
 export function buildRepairPrompt(raw, errors, originalPrompt) {

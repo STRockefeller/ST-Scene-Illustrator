@@ -1,0 +1,75 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import { readFile } from 'node:fs/promises';
+import * as core from '../src/core.js';
+import * as prompts from '../src/prompts.js';
+
+const source = await readFile(new URL('../index.js', import.meta.url), 'utf8');
+const implementation = source.slice(source.indexOf('async function reanalyzeScene('), source.indexOf('function syncSceneFromCard('));
+
+function harness(responses) {
+    const scene = { id: 'old-id', messageId: 0, paragraphIndex: 0, style: 'booru', enabled: false, directPrompt: 'old', candidates: ['old.png'], selectedUrl: 'old.png' };
+    const context = { chatId: 'chat', chat: [{ mes: 'She waves.' }] };
+    const state = { characters: { Alice: { hair: 'black', locked: { hair: true } } } };
+    const controls = [{ disabled: false, matches: () => false }, { disabled: true, matches: () => false }];
+    const progress = { textContent: '' };
+    const overlay = { isConnected: true, querySelectorAll: () => controls, querySelector: () => progress };
+    let replacement;
+    let saves = 0;
+    const requests = [];
+    const errors = [];
+    const card = { closest: () => overlay, querySelector: () => ({ value: 'Alice' }), replaceWith: value => { replacement = value; } };
+    const globals = { ...core, ...prompts, AbortController, DOMException,
+        activeJob: null, tr: value => value, getContext: () => context, getChatState: () => state,
+        syncSceneFromCard: () => {}, collectCharacterReference: async () => 'reference', collectChatContext: () => 'context',
+        requestAnalysis: async prompt => { requests.push(prompt); return responses(requests.length, globals); },
+        saveChatState: () => { saves++; }, createSceneCard: () => ({ querySelector: () => ({ checked: true }) }), compactButtons: () => {},
+        toastr: { warning: () => {}, error: value => errors.push(value) },
+    };
+    vm.createContext(globals);
+    vm.runInContext(implementation, globals);
+    return { run: () => globals.reanalyzeScene(card, scene, 0), scene, state, requests, errors, controls, globals,
+        get saves() { return saves; }, get replacement() { return replacement; } };
+}
+
+const output = name => ({ scenes: [{ title: 'Wave', paragraphIndex: 0, anchorText: 'She waves.', camera: 'medium shot', visibleCharacters: [{ name }], directPrompt: 'A person waves.', booruPrompt: 'solo, waving', negativePrompt: '' }], characterUpdates: [] });
+
+test('reanalysis repairs a wrong subject with original context and replaces only after success', async () => {
+    const h = harness(call => output(call === 1 ? 'Bob' : 'Alice'));
+    await h.run();
+    assert.equal(h.requests.length, 2);
+    assert.ok(h.requests[1].includes(h.requests[0]));
+    assert.equal(h.scene.id, 'old-id');
+    assert.equal(h.scene.style, 'booru');
+    assert.equal(h.scene.enabled, false);
+    assert.equal(h.scene.subjectName, 'Alice');
+    assert.equal(h.scene.visibleCharacters[0].name, 'Alice');
+    assert.deepEqual(Array.from(h.scene.candidates), []);
+    assert.equal(h.scene.selectedUrl, '');
+    assert.equal(h.saves, 1);
+    assert.ok(h.replacement);
+    assert.equal(h.state.characters.Alice.hair, 'black');
+    assert.deepEqual(h.controls.map(control => control.disabled), [false, true]);
+});
+
+test('failed repair preserves previous scene and candidates', async () => {
+    const h = harness(() => output('Bob'));
+    await h.run();
+    assert.equal(h.requests.length, 2);
+    assert.equal(h.saves, 0);
+    assert.equal(h.scene.directPrompt, 'old');
+    assert.equal(h.scene.selectedUrl, 'old.png');
+    assert.equal(h.replacement, undefined);
+    assert.equal(h.errors.length, 1);
+    assert.equal(h.globals.activeJob, null);
+});
+
+test('canceled reanalysis never saves or replaces its result', async () => {
+    const h = harness((call, globals) => { globals.activeJob.cancelled = true; return output('Alice'); });
+    await h.run();
+    assert.equal(h.saves, 0);
+    assert.equal(h.replacement, undefined);
+    assert.equal(h.scene.selectedUrl, 'old.png');
+    assert.equal(h.errors.length, 0);
+});
