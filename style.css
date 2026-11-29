@@ -111,3 +111,6 @@
 .si-busy-dialog .si-busy-cancel { align-items: center; justify-content: center; width: 2.75rem; min-width: 2.75rem; height: 2.75rem; padding: 0; line-height: 1; border-radius: 8px; }
 .si-busy-dialog .si-busy-cancel:disabled { opacity: .4; cursor: not-allowed; }
 .si-busy-dialog .si-busy-cancel:focus-visible { outline: 2px solid var(--SmartThemeQuoteColor, #6cf); outline-offset: 3px; }
+
+.si-reanalysis .si-extra-requirements-label { flex-basis: 100%; }
+.si-reanalysis .si-extra-requirements { flex: 1 1 18rem; }

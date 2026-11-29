@@ -1,4 +1,7 @@
 const ZH_TW = {
+    'Extra requirements (optional)': '額外要求（選填，優先於 AI 自行判讀）',
+    'e.g. close-up, looking at the camera': '例如：臉部特寫、看向鏡頭',
+    '{scene} must be an object.': '{scene} 必須是場景物件。',
     'Working…': '處理中…',
     'Generating images…': '正在生成圖片…',
     'Cancel task': '取消工作',

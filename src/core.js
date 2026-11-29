@@ -60,6 +60,7 @@ export function coerceAnalysisPayload(value, paragraphs = []) {
     value.characterUpdates = Array.isArray(value.characterUpdates) ? value.characterUpdates : [];
     if (Array.isArray(value.scenes)) {
         for (const scene of value.scenes) {
+            if (!scene || typeof scene !== 'object' || Array.isArray(scene)) continue;
             if (!String(scene.anchorText ?? '').trim() && Number.isInteger(scene.paragraphIndex)) {
                 const paragraph = paragraphs[scene.paragraphIndex];
                 if (typeof paragraph === 'string' && paragraph.trim()) {
@@ -81,17 +82,34 @@ export function splitParagraphs(text) {
     return normalized.split(/\n\s*\n+/).map(part => part.trim()).filter(Boolean);
 }
 
-export function parseAnalysisResponse(raw) {
-    if (raw && typeof raw === 'object') return raw;
+export function parseAnalysisResponse(raw, depth = 0) {
+    if (depth > 6) throw new Error(tr('The analysis model did not return valid JSON.'));
+    if (raw && typeof raw === 'object') {
+        if (Object.hasOwn(raw, 'scenes')) return raw;
+        // Unwrap known transport envelopes only, never arbitrary scene-shaped data.
+        const content = raw.choices?.[0]?.message?.content ?? raw.choices?.[0]?.text
+            ?? raw.content ?? raw.response ?? raw.text;
+        if (Array.isArray(content)) {
+            const text = content.filter(block => block?.type === 'text' && typeof block.text === 'string').map(block => block.text).join('\n');
+            if (text.trim()) return parseAnalysisResponse(text, depth + 1);
+        } else if (typeof content === 'string' || (content && typeof content === 'object')) {
+            return parseAnalysisResponse(content, depth + 1);
+        }
+        return raw;
+    }
     const text = String(raw ?? '').trim();
     if (!text) throw new Error(tr('The analysis model returned empty content.'));
     const unfenced = text.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
-    try { return JSON.parse(unfenced); } catch {
+    let parsed;
+    try { parsed = JSON.parse(unfenced); } catch {
         const start = unfenced.indexOf('{');
         const end = unfenced.lastIndexOf('}');
-        if (start >= 0 && end > start) return JSON.parse(unfenced.slice(start, end + 1));
-        throw new Error(tr('The analysis model did not return valid JSON.'));
+        if (start < 0 || end <= start) throw new Error(tr('The analysis model did not return valid JSON.'));
+        try { parsed = JSON.parse(unfenced.slice(start, end + 1)); }
+        catch { throw new Error(tr('The analysis model did not return valid JSON.')); }
     }
+    return parsed && (typeof parsed === 'object' || typeof parsed === 'string')
+        ? parseAnalysisResponse(parsed, depth + 1) : parsed;
 }
 
 export function validateAnalysis(data, paragraphCount, maxScenes = 3, grounding) {
@@ -100,6 +118,7 @@ export function validateAnalysis(data, paragraphCount, maxScenes = 3, grounding)
     if (data.scenes.length < 1 || data.scenes.length > maxScenes) errors.push(tr('The scene count must be between 1 and {max}.', { max: maxScenes }));
     data.scenes.forEach((scene, index) => {
         const label = tr('Scene {number}', { number: index + 1 });
+        if (!scene || typeof scene !== 'object' || Array.isArray(scene)) { errors.push(tr('{scene} must be an object.', { scene: label })); return; }
         if (!Number.isInteger(scene.paragraphIndex) || scene.paragraphIndex < 0 || scene.paragraphIndex >= paragraphCount) errors.push(tr('{scene} has an invalid paragraphIndex.', { scene: label }));
         if (!String(scene.directPrompt ?? '').trim()) errors.push(tr('{scene} has a direct prompt that is too short.', { scene: label }));
         if (!String(scene.booruPrompt ?? '').trim()) errors.push(tr('{scene} has a booru prompt that is too short.', { scene: label }));
@@ -109,7 +128,7 @@ export function validateAnalysis(data, paragraphCount, maxScenes = 3, grounding)
         else if (scene.visibleCharacters.length > 1) errors.push(tr('{scene} must show at most one visible character. Reframe the scene to focus on one character and keep all others outside the frame.', { scene: label }));
 
     });
-    if (grounding) errors.push(...validateCharacterGrounding(data, grounding));
+    if (grounding && data.scenes.every(scene => scene && typeof scene === 'object' && !Array.isArray(scene))) errors.push(...validateCharacterGrounding(data, grounding));
     return errors;
 }
 
@@ -147,7 +166,7 @@ export function validateCharacterGrounding(data, { characters = {}, sourceText =
         if (valid && !known(name)) supportedNewNames.add(name);
     }
     for (const scene of data.scenes ?? []) {
-        for (const character of scene.visibleCharacters ?? []) {
+        for (const character of scene?.visibleCharacters ?? []) {
             const name = String(character?.name ?? '').trim();
             if (!known(name) && !supportedNewNames.has(name)) errors.push(`Visible character "${name}" must reuse a known canonical name or have a verified new-character update.`);
         }

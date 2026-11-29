@@ -221,3 +221,15 @@ test('designated subject is mandatory even when the passage omits the name', () 
     assert.match(prompt, /Re-evaluate their CURRENT/);
     assert.ok(buildRepairPrompt('{}', ['wrong subject'], prompt).includes(prompt));
 });
+
+
+test('parses known API envelopes and text blocks without hiding missing scenes', () => {
+    const payload = { scenes: [validScene()], characterUpdates: [] };
+    const encoded = JSON.stringify(payload);
+    for (const wrapper of [{ content: encoded }, { response: encoded }, { choices: [{ message: { content: encoded } }] }, { content: [{ type: 'thinking', text: 'ignore' }, { type: 'text', text: encoded }] }, JSON.stringify(encoded)]) {
+        assert.deepEqual(parseAnalysisResponse(wrapper), payload);
+    }
+    assert.deepEqual(parseAnalysisResponse({}), {});
+    assert.ok(validateAnalysis(parseAnalysisResponse('{}'), 2).length);
+    assert.ok(validateAnalysis(coerceAnalysisPayload({ scenes: [null] }), 2).length);
+});

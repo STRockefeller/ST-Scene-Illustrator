@@ -170,7 +170,10 @@ async function analyzeMessage(messageId, selectionText) {
             raw = await requestAnalysis(buildRepairPrompt(typeof raw === 'string' ? raw : JSON.stringify(raw), errors, prompt), controller.signal);
             parsed = coerceAnalysisPayload(parseAnalysisResponse(raw), paragraphs);
             errors = validateAnalysis(parsed, paragraphs.length, selectionText ? 1 : settings.maxScenes, grounding);
-            if (errors.length) throw new Error(errors.join('\n'));
+            if (errors.length) {
+                console.warn('Scene Illustrator: analysis still invalid after repair', { errors, raw });
+                throw new Error(errors.join('\n'));
+            }
         }
         if (activeJob?.cancelled || getContext().chatId !== sourceChatId) throw new DOMException('Chat changed', 'AbortError');
         const analysis = normalizeAnalysis(parsed, paragraphs, messageId);
@@ -300,8 +303,11 @@ function createSceneCard(scene, index) {
     card.innerHTML = `<div class="si-scene-head"><strong></strong><label><input type="checkbox" class="si-enabled" checked> ${tr('Generate this scene')}</label></div><div class="si-scene-meta"><label>${tr('Insert after paragraph')}</label><input class="text_pole si-paragraph" type="number" min="0"><label>${tr('Prompt style')}</label><select class="text_pole si-style"><option value="direct">${tr('Direct description')}</option><option value="booru">Booru tags</option></select></div><label>${tr('Direct description prompt')}<textarea class="text_pole si-direct"></textarea></label><label>Booru tags<textarea class="text_pole si-booru"></textarea></label><label>Negative prompt<textarea class="text_pole si-negative"></textarea></label><details class="si-actual-prompt" open><summary>${tr('Fixed prompt sent to the image model')}</summary><div><b>Positive</b><pre class="si-actual-positive"></pre><b>Negative</b><pre class="si-actual-negative"></pre></div></details><div class="si-candidates"></div>`;
     const reanalysis = document.createElement('div');
     reanalysis.className = 'si-reanalysis';
-    reanalysis.innerHTML = `<label>${tr('Subject for reanalysis')}<select class="text_pole si-subject"></select></label><button class="menu_button si-edit-subject">${tr('Add / edit character state')}</button><button class="menu_button si-reanalyze">${tr('Reanalyze scene')}</button><small>${tr('Selected character becomes the sole subject. Unknown details remain omitted.')}</small>`;
+    reanalysis.innerHTML = `<label>${tr('Subject for reanalysis')}<select class="text_pole si-subject"></select></label><button class="menu_button si-edit-subject">${tr('Add / edit character state')}</button><button class="menu_button si-reanalyze">${tr('Reanalyze scene')}</button><label class="si-extra-requirements-label">${tr('Extra requirements (optional)')}<input type="text" class="text_pole si-extra-requirements" maxlength="500" placeholder="${tr('e.g. close-up, looking at the camera')}"></label><small>${tr('Selected character becomes the sole subject. Unknown details remain omitted.')}</small>`;
     card.querySelector('.si-scene-meta').after(reanalysis);
+    const extraInput = reanalysis.querySelector('.si-extra-requirements');
+    extraInput.value = scene.extraRequirements || '';
+    extraInput.addEventListener('input', () => { scene.extraRequirements = extraInput.value; });
     const subjectSelect = reanalysis.querySelector('.si-subject');
     const populateSubjects = () => {
         const selected = scene.subjectName || '';
@@ -363,6 +369,8 @@ async function reanalyzeScene(card, scene, index) {
     const selectionText = scene.analysisSelection || paragraphs[scene.paragraphIndex];
     if (!selectionText) return toastr.error(tr('The target message has no text to analyze.'));
     const subjectName = card.querySelector('.si-subject').value;
+    const extraRequirements = card.querySelector('.si-extra-requirements').value.trim();
+    scene.extraRequirements = extraRequirements;
     const controller = new AbortController();
     activeJob = { kind: 'analysis', controller, cancelled: false };
     const controls = [...overlay.querySelectorAll('button, input, select, textarea')].map(element => [element, element.disabled]);
@@ -373,7 +381,7 @@ async function reanalyzeScene(card, scene, index) {
     try {
         const state = getChatState(context);
         if (subjectName && !Object.hasOwn(state.characters, subjectName)) throw new Error(tr('The selected character no longer exists.'));
-        const prompt = buildAnalysisPrompt({ selectionText, maxScenes: 1, paragraphs, subjectName,
+        const prompt = buildAnalysisPrompt({ selectionText, maxScenes: 1, paragraphs, subjectName, extraRequirements,
             characterState: state.characters, characterReference: await collectCharacterReference(context, scene.messageId),
             chatContext: collectChatContext(context, scene.messageId) });
         const grounding = { characters: state.characters, sourceText: selectionText, subjectName };
@@ -386,13 +394,16 @@ async function reanalyzeScene(card, scene, index) {
             raw = await requestAnalysis(buildRepairPrompt(typeof raw === 'string' ? raw : JSON.stringify(raw), errors, prompt), controller.signal);
             parsed = coerceAnalysisPayload(parseAnalysisResponse(raw), paragraphs);
             errors = validateAnalysis(parsed, paragraphs.length, 1, grounding);
-            if (errors.length) throw new Error(errors.join('\n'));
+            if (errors.length) {
+                console.warn('Scene Illustrator: analysis still invalid after repair', { errors, raw });
+                throw new Error(errors.join('\n'));
+            }
         }
         if (activeJob?.cancelled || getContext().chatId !== chatId || !overlay.isConnected) throw new DOMException('Canceled', 'AbortError');
         const replacement = normalizeAnalysis(parsed, paragraphs, scene.messageId).scenes[0];
         state.characters = mergeCharacterUpdates(state.characters, parsed.characterUpdates, grounding);
         saveChatState(context, state);
-        Object.assign(scene, replacement, { id: scene.id, style: scene.style, enabled: scene.enabled, subjectName, analysisSelection: selectionText });
+        Object.assign(scene, replacement, { id: scene.id, style: scene.style, enabled: scene.enabled, subjectName, extraRequirements, analysisSelection: selectionText });
         const newCard = createSceneCard(scene, index);
         newCard.querySelector('.si-enabled').checked = scene.enabled;
         card.replaceWith(newCard);

@@ -19,8 +19,8 @@ function harness(responses) {
     let saves = 0;
     const requests = [];
     const errors = [];
-    const card = { closest: () => overlay, querySelector: () => ({ value: 'Alice' }), replaceWith: value => { replacement = value; } };
-    const globals = { ...core, ...prompts, AbortController, DOMException,
+    const card = { closest: () => overlay, querySelector: selector => ({ value: selector === '.si-subject' ? 'Alice' : 'Close-up, looking at camera' }), replaceWith: value => { replacement = value; } };
+    const globals = { ...core, ...prompts, AbortController, DOMException, console,
         showBusyIndicator: () => ({ close() {}, update() {} }), cancelActiveJob: () => {},
         activeJob: null, tr: value => value, getContext: () => context, getChatState: () => state,
         syncSceneFromCard: () => {}, collectCharacterReference: async () => 'reference', collectChatContext: () => 'context',
@@ -73,4 +73,19 @@ test('canceled reanalysis never saves or replaces its result', async () => {
     assert.equal(h.replacement, undefined);
     assert.equal(h.scene.selectedUrl, 'old.png');
     assert.equal(h.errors.length, 0);
+});
+
+
+test('extra requirements reach both initial and repair prompts and survive replacement', async () => {
+    const h = harness(call => output(call === 1 ? 'Bob' : 'Alice'));
+    await h.run();
+    assert.equal(h.scene.extraRequirements, 'Close-up, looking at camera');
+    for (const prompt of h.requests) assert.match(prompt, /USER EXTRA REQUIREMENTS[\s\S]*Close-up, looking at camera/);
+});
+
+test('transport-wrapped scene output is parsed before validation', async () => {
+    const h = harness(() => ({ choices: [{ message: { content: JSON.stringify(output('Alice')) } }] }));
+    await h.run();
+    assert.equal(h.requests.length, 1);
+    assert.equal(h.saves, 1);
 });
