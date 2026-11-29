@@ -2,6 +2,8 @@ import { eventSource, event_types, generateRawData, saveSettingsDebounced } from
 import { extension_settings, getContext } from '/scripts/extensions.js';
 import { power_user } from '/scripts/power-user.js';
 import { ConnectionManagerRequestService } from '/scripts/extensions/shared.js';
+import { waitWithAbort } from './src/cancellation.js';
+import { SlashCommandAbortController } from '/scripts/slash-commands/SlashCommandAbortController.js';
 import { SlashCommandParser } from '/scripts/slash-commands/SlashCommandParser.js';
 import { SlashCommand } from '/scripts/slash-commands/SlashCommand.js';
 import { DEFAULT_SETTINGS, METADATA_KEY, METADATA_VERSION, MODULE_NAME } from './src/constants.js';
@@ -187,15 +189,15 @@ async function requestAnalysis(userPrompt, signal) {
         if (!settings.connectionProfileId) throw new Error(tr('Select a Connection Profile first.'));
         const messages = [{ role: 'system', content: SYSTEM_PROMPT }, { role: 'user', content: userPrompt }];
         const profilePrompt = ConnectionManagerRequestService.constructPrompt(messages, settings.connectionProfileId);
-        const result = await ConnectionManagerRequestService.sendRequest(
+        const result = await waitWithAbort(ConnectionManagerRequestService.sendRequest(
             settings.connectionProfileId,
             profilePrompt,
             settings.maxAnalysisTokens,
             { stream: false, signal, extractData: true, includePreset: true, includeInstruct: true },
-        );
+        ), signal);
         return result?.content ?? result;
     }
-    return await generateRawData({ prompt: userPrompt, systemPrompt: SYSTEM_PROMPT, responseLength: settings.maxAnalysisTokens, jsonSchema: ANALYSIS_SCHEMA });
+    return await waitWithAbort(generateRawData({ prompt: userPrompt, systemPrompt: SYSTEM_PROMPT, responseLength: settings.maxAnalysisTokens, jsonSchema: ANALYSIS_SCHEMA }), signal);
 }
 
 function collectChatContext(context, targetId) {
@@ -467,7 +469,7 @@ async function generateCandidates(overlay, scenes) {
             renderCandidates(card, scene);
             progress.textContent = tr('Batch generating {title}: {count} candidates use the same fixed prompt (total progress {done}/{total})', { title: scene.title, count: settings.candidateCount, done, total });
             busy.update(progress.textContent);
-            const jobs = Array.from({ length: settings.candidateCount }, () => generateOneCandidate(scene));
+            const jobs = Array.from({ length: settings.candidateCount }, () => generateOneCandidate(scene, activeJob));
             const results = await Promise.allSettled(jobs);
             if (activeJob.cancelled) throw new DOMException('Cancelled', 'AbortError');
             const failures = [];
@@ -491,13 +493,24 @@ async function generateCandidates(overlay, scenes) {
     }
 }
 
-async function generateOneCandidate(scene) {
-    if (activeJob?.cancelled) throw new DOMException('Cancelled', 'AbortError');
+async function generateOneCandidate(scene, job = activeJob) {
+    const signal = job.controller.signal;
+    if (signal.aborted || job.cancelled) throw new DOMException('Cancelled', 'AbortError');
     const command = buildImagineCommand(scene.actualPrompt, scene.actualNegativePrompt);
-    const result = await getContext().executeSlashCommandsWithOptions(command, { handleParserErrors: false, handleExecutionErrors: false, source: 'scene-illustrator' });
-    const url = String(result?.pipe ?? '').trim();
-    if (!url) throw new Error(tr('Official Image Generation returned no image URL. Make sure it is enabled and its backend is configured.'));
-    return url;
+    const abortController = new SlashCommandAbortController();
+    const cancel = () => abortController.abort('Scene Illustrator canceled', true);
+    signal.addEventListener('abort', cancel, { once: true });
+    try {
+        const result = await waitWithAbort(getContext().executeSlashCommandsWithOptions(command, {
+            handleParserErrors: false, handleExecutionErrors: false, source: 'scene-illustrator', abortController,
+        }), signal);
+        if (signal.aborted || job.cancelled || result?.isAborted) throw new DOMException('Cancelled', 'AbortError');
+        const url = String(result?.pipe ?? '').trim();
+        if (!url) throw new Error(tr('Official Image Generation returned no image URL. Make sure it is enabled and its backend is configured.'));
+        return url;
+    } finally {
+        signal.removeEventListener('abort', cancel);
+    }
 }
 function renderCandidates(card, scene) {
     const container = card?.querySelector('.si-candidates');

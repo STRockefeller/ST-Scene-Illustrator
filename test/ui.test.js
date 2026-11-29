@@ -9,7 +9,7 @@ test('busy modal blocks until settled, cancels once, and restores focus on clean
     const listeners = {};
     const title = {};
     const status = {};
-    const button = { addEventListener: (name, fn) => { listeners['button:' + name] = fn; } };
+    const button = { setAttribute() {}, addEventListener: (name, fn) => { listeners['button:' + name] = fn; } };
     const dialog = {
         setAttribute() {}, querySelector: selector => selector === 'h3' ? title : selector === 'p' ? status : button,
         addEventListener: (name, fn) => { listeners[name] = fn; },

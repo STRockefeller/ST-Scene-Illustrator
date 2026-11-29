@@ -37,12 +37,14 @@ export function showBusyIndicator(message, onCancel) {
     dialog.className = 'si-busy-dialog';
     dialog.setAttribute('aria-labelledby', 'si-busy-title');
     dialog.setAttribute('aria-describedby', 'si-busy-message');
-    dialog.innerHTML = `<div class="si-busy-spinner" aria-hidden="true"></div><h3 id="si-busy-title"></h3><p id="si-busy-message" role="status" aria-live="polite"></p><button type="button" class="menu_button si-busy-cancel"></button>`;
+    dialog.innerHTML = `<div class="si-busy-spinner" aria-hidden="true"></div><h3 id="si-busy-title"></h3><p id="si-busy-message" role="status" aria-live="polite"></p><button type="button" class="menu_button si-busy-cancel si-icon-button"></button>`;
     dialog.querySelector('h3').textContent = tr('Working…');
     const status = dialog.querySelector('p');
     status.textContent = message;
     const cancel = dialog.querySelector('button');
-    cancel.textContent = tr('Cancel task');
+    cancel.innerHTML = '<i class="fa-solid fa-stop" aria-hidden="true"></i>';
+    cancel.title = tr('Cancel task');
+    cancel.setAttribute('aria-label', tr('Cancel task'));
     let cancelling = false;
     const requestCancel = () => {
         if (cancelling) return;
