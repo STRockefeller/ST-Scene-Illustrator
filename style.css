@@ -38,3 +38,55 @@
 .si-custom-field { display: grid; grid-template-columns: minmax(8rem, .7fr) minmax(12rem, 1.3fr) auto auto; gap: .4rem; align-items: center; margin: .35rem 0; padding-left: .65rem; border-left: 3px solid var(--SmartThemeQuoteColor, #6cf); }
 .si-empty-state { padding: 1rem; border: 1px dashed var(--SmartThemeBorderColor, #666); border-radius: 7px; opacity: .8; text-align: center; }
 @media (max-width: 650px) { .si-custom-field { grid-template-columns: 1fr; padding: .55rem; } }
+
+/* Scope overrides to this extension; the host also styles menu_button. */
+.scene-illustrator-settings, .scene-illustrator-workbench,
+.scene-illustrator-workbench * { box-sizing: border-box; }
+.scene-illustrator-settings :is(input, select),
+.scene-illustrator-workbench :is(input, select, textarea) { min-width: 0; max-width: 100%; }
+.scene-illustrator-settings label, .scene-illustrator-workbench label { min-width: 0; overflow-wrap: anywhere; }
+.scene-illustrator-settings .si-icon-button,
+.scene-illustrator-workbench .si-icon-button,
+.scene-illustrator-selection.si-icon-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 2.75rem;
+    width: 2.75rem;
+    min-width: 2.75rem;
+    height: 2.75rem;
+    padding: 0;
+    margin: 0;
+    line-height: 1;
+    border-radius: 8px;
+    font-size: 1rem;
+}
+.si-icon-button > i { pointer-events: none; }
+.scene-illustrator-selection.si-icon-button > span { display: none; }
+.si-icon-button:focus-visible { outline: 2px solid var(--SmartThemeQuoteColor, #6cf); outline-offset: 3px; }
+.si-icon-button:disabled { opacity: .4; cursor: not-allowed; }
+.si-workbench-head { align-items: flex-start; }
+.si-workbench-head h3 { min-width: 0; margin: .5rem 0; overflow-wrap: anywhere; }
+.si-workbench-head .si-close { margin-left: auto; }
+.si-workbench-actions, .si-state-toolbar, .si-scene-head { flex-wrap: wrap; }
+.si-workbench-actions { gap: .5rem; padding: .75rem 0 .25rem; z-index: 1; }
+.si-scene-head strong { min-width: 0; overflow-wrap: anywhere; }
+.si-scene-head label { display: inline-flex; align-items: center; gap: .4rem; }
+.si-character-title { grid-template-columns: minmax(0, 1fr) auto; }
+.si-character-field { grid-template-columns: 7rem minmax(0, 1fr) auto; }
+.si-custom-field { grid-template-columns: minmax(0, .7fr) minmax(0, 1.3fr) auto auto; }
+.si-character-field > label, .si-custom-field > label { display: inline-flex; align-items: center; gap: .3rem; white-space: nowrap; }
+.si-candidates { grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); }
+.si-progress { overflow-wrap: anywhere; }
+@media (max-width: 650px) {
+    .scene-illustrator-workbench { padding: .75rem; max-height: 94dvh; }
+    .si-scene-card { padding: .6rem; }
+    .si-character-field { grid-template-columns: minmax(0, 1fr) auto; }
+    .si-character-field > :first-child { grid-column: 1 / -1; }
+    .si-custom-field { grid-template-columns: minmax(0, 1fr) auto; }
+    .si-custom-field > input { grid-column: 1 / -1; width: 100%; }
+    .si-scene-meta { grid-template-columns: minmax(0, 1fr); }
+}
+@media (prefers-reduced-motion: reduce) {
+    .scene-illustrator-selection:hover { transform: none; }
+}

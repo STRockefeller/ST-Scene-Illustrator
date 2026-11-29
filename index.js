@@ -1,4 +1,4 @@
-﻿import { eventSource, event_types, generateRawData, saveSettingsDebounced } from '/script.js';
+import { eventSource, event_types, generateRawData, saveSettingsDebounced } from '/script.js';
 import { extension_settings, getContext } from '/scripts/extensions.js';
 import { power_user } from '/scripts/power-user.js';
 import { ConnectionManagerRequestService } from '/scripts/extensions/shared.js';
@@ -11,6 +11,7 @@ import {
 } from './src/core.js';
 import { ANALYSIS_SCHEMA, SYSTEM_PROMPT, buildAnalysisPrompt, buildRepairPrompt } from './src/prompts.js';
 import { localizeSettings, tr } from './src/i18n.js';
+import { compactButtons } from './src/ui.js';
 
 let settings = normalizeSettings();
 let activeJob = null;
@@ -30,6 +31,7 @@ async function mountSettings() {
     const html = await response.text();
     document.querySelector('#extensions_settings2')?.insertAdjacentHTML('beforeend', html);
     localizeSettings(document.querySelector('#scene_illustrator_settings'));
+    compactButtons(document.querySelector('#scene_illustrator_settings'));
     populateProfileSelect();
     syncSettingsUi();
 
@@ -112,7 +114,9 @@ function onTextSelection(event) {
     const messageId = Number(messageElement.getAttribute('mesid'));
     const rect = range.getBoundingClientRect();
     const button = document.createElement('button');
-    button.className = 'scene-illustrator-selection';
+    button.className = 'scene-illustrator-selection si-icon-button';
+    button.title = tr('Generate an image for the selected passage');
+    button.setAttribute('aria-label', button.title);
     button.innerHTML = `<i class="fa-solid fa-wand-magic-sparkles"></i><span>${tr('Generate an image for the selected passage')}</span>`;
     button.style.left = `${Math.max(8, Math.min(window.innerWidth - 150, rect.left))}px`;
     button.style.top = `${Math.max(8, rect.bottom + 6)}px`;
@@ -281,6 +285,7 @@ function openWorkbench(messageId, scenes) {
     overlay.querySelector('.si-cancel-job').addEventListener('click', cancelActiveJob);
     overlay.querySelector('.si-generate').addEventListener('click', () => generateCandidates(overlay, scenes));
     overlay.querySelector('.si-save').addEventListener('click', () => persistSelectedScenes(messageId, scenes, overlay));
+    compactButtons(overlay);
     document.body.append(overlay);
     overlay._sceneData = scenes;
 }
@@ -611,6 +616,7 @@ function openCharacterStateEditor() {
             toastr.error(error.message, tr('Could not save character state'));
         }
     });
+    compactButtons(overlay);
     document.body.append(overlay);
 }
 
@@ -642,6 +648,7 @@ function createCharacterEditor(name, character) {
         row.remove();
         updateCharacterListEmptyState(list);
     });
+    compactButtons(row);
     return row;
 }
 
@@ -654,6 +661,7 @@ function createCustomFieldEditor(field) {
     row.querySelector('[data-custom-value]').value = field.value ?? '';
     row.querySelector('[data-custom-lock]').checked = field.locked !== false;
     row.querySelector('.si-delete-custom').addEventListener('click', () => row.remove());
+    compactButtons(row);
     return row;
 }
 
