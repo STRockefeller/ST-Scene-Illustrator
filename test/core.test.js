@@ -2,9 +2,9 @@
 import assert from 'node:assert/strict';
 import {
     buildImagineCommand, buildSceneMarkdown, coerceAnalysisPayload, composeNegativePrompt, composePromptPrefix, createChatState, createEmptyCharacterState, hasSceneMarkdown, isTemporaryImageUrl, mergeCharacterUpdates, normalizeSettings, stripAllSceneMarkdown, upsertSceneMarkdown,
-    normalizeAnalysis, parseAnalysisResponse, quoteSlashArgument, scenePrompt, splitParagraphs, validateAnalysis,
+    normalizeAnalysis, parseAnalysisResponse, quoteSlashArgument, scenePrompt, splitParagraphs, validateAnalysis, validateCharacterGrounding,
 } from '../src/core.js';
-import { SYSTEM_PROMPT, buildAnalysisPrompt } from '../src/prompts.js';
+import { SYSTEM_PROMPT, buildAnalysisPrompt, buildRepairPrompt } from '../src/prompts.js';
 
 function validScene() {
     return {
@@ -26,8 +26,8 @@ test('parses fenced and noisy JSON', () => {
     assert.equal(parseAnalysisResponse('note {"scenes":[1],"characterUpdates":[]} trailing').scenes[0], 1);
 });
 
-test('rejects empty, short, and malformed scene prompts', () => {
-    const scene = validScene(); scene.directPrompt = 'girl classroom'; scene.booruPrompt = 'girl, classroom';
+test('rejects empty scene prompts', () => {
+    const scene = validScene(); scene.directPrompt = ''; scene.booruPrompt = '';
     const errors = validateAnalysis({ scenes: [scene], characterUpdates: [] }, 2, 3);
     assert.ok(errors.some(error => error.includes('direct prompt 過短')));
     assert.ok(errors.some(error => error.includes('booru prompt 過短')));
@@ -109,7 +109,7 @@ test('analysis prompt explicitly enforces camera visibility and proper-noun expa
     const prompt = buildAnalysisPrompt({ selectionText: '', maxScenes: 3, paragraphs: ['黑板在前方。', '她回頭看向後方的盆栽。'], characterState: {}, characterReference: '', chatContext: '' });
     assert.match(prompt, /TARGET MESSAGE PARAGRAPHS/);
     assert.match(SYSTEM_PROMPT, /one camera position/);
-    assert.match(SYSTEM_PROMPT, /Replace private proper nouns/);
+    assert.match(SYSTEM_PROMPT, /Only in directPrompt and booruPrompt, replace private proper nouns/);
     assert.match(SYSTEM_PROMPT, /opposite views/);
 });
 
@@ -175,4 +175,34 @@ test('missing character updates and visible-character state do not block a valid
     assert.deepEqual(payload.characterUpdates, []);
     assert.deepEqual(payload.scenes[0].visibleCharacters, []);
     assert.deepEqual(validateAnalysis(payload, 2, 3), []);
+});
+
+
+test('concise grounded prompts do not need invented padding', () => {
+    const scene = { ...validScene(), directPrompt: 'A person turns around.', booruPrompt: 'solo, turning around' };
+    assert.deepEqual(validateAnalysis({ scenes: [scene] }, 2), []);
+});
+
+test('new characters require explicit names and per-field source quotes', () => {
+    const grounding = { characters: { Alice: {} }, sourceText: 'Alice waves. Bob wears a red coat.' };
+    const update = { name: 'Bob', clothing: 'red coat', evidence: { name: 'Bob wears a red coat.', clothing: 'Bob wears a red coat.' } };
+    assert.deepEqual(validateCharacterGrounding({ characterUpdates: [update] }, grounding), []);
+    assert.equal(mergeCharacterUpdates(grounding.characters, [update], grounding).Bob.clothing, 'red coat');
+    assert.throws(() => mergeCharacterUpdates(grounding.characters, [{ ...update, name: 'Invented' }], grounding), /Unknown character/);
+    assert.ok(validateCharacterGrounding({ characterUpdates: [{ ...update, hair: 'blond' }] }, grounding).some(error => error.includes('hair')));
+    assert.ok(validateCharacterGrounding({ scenes: [{ visibleCharacters: [{ name: 'Ally' }] }] }, grounding).length);
+});
+
+test('selection grounding excludes unrelated context and permits canonical existing names', () => {
+    const grounding = { characters: { Alice: {} }, sourceText: 'She waves.' };
+    assert.deepEqual(validateCharacterGrounding({ scenes: [{ visibleCharacters: [{ name: 'Alice' }] }], characterUpdates: [] }, grounding), []);
+    assert.ok(validateCharacterGrounding({ characterUpdates: [{ name: 'Bob', clothing: 'red coat', evidence: { name: 'Bob wears a red coat.', clothing: 'Bob wears a red coat.' } }] }, grounding).length);
+    assert.ok(validateCharacterGrounding({ characterUpdates: [{ name: 'Alice', condition: 'injured', evidence: {} }] }, grounding).length);
+});
+
+test('repair request preserves original selection, state and references', () => {
+    const original = buildAnalysisPrompt({ selectionText: 'Alice waves.', paragraphs: ['Alice waves.'], characterState: { Alice: { hair: 'black' } }, characterReference: 'reference', chatContext: 'earlier chat' });
+    const repair = buildRepairPrompt('{bad}', ['invalid'], original);
+    assert.ok(repair.includes(original));
+    assert.ok(repair.includes('{bad}'));
 });

@@ -154,20 +154,21 @@ async function analyzeMessage(messageId, selectionText) {
             characterState: chatState.characters, characterReference: await collectCharacterReference(context, messageId),
             chatContext: collectChatContext(context, messageId),
         });
+        const grounding = { characters: chatState.characters, sourceText: selectionText || paragraphs.join('\n\n') };
         let raw = await requestAnalysis(prompt, controller.signal);
         let parsed;
         let errors;
-        try { parsed = coerceAnalysisPayload(parseAnalysisResponse(raw), paragraphs); errors = validateAnalysis(parsed, paragraphs.length, selectionText ? 1 : settings.maxScenes); }
+        try { parsed = coerceAnalysisPayload(parseAnalysisResponse(raw), paragraphs); errors = validateAnalysis(parsed, paragraphs.length, selectionText ? 1 : settings.maxScenes, grounding); }
         catch (error) { errors = [error.message]; }
         if (errors.length) {
-            raw = await requestAnalysis(buildRepairPrompt(typeof raw === 'string' ? raw : JSON.stringify(raw), errors), controller.signal);
+            raw = await requestAnalysis(buildRepairPrompt(typeof raw === 'string' ? raw : JSON.stringify(raw), errors, prompt), controller.signal);
             parsed = coerceAnalysisPayload(parseAnalysisResponse(raw), paragraphs);
-            errors = validateAnalysis(parsed, paragraphs.length, selectionText ? 1 : settings.maxScenes);
+            errors = validateAnalysis(parsed, paragraphs.length, selectionText ? 1 : settings.maxScenes, grounding);
             if (errors.length) throw new Error(errors.join('\n'));
         }
         if (activeJob?.cancelled || getContext().chatId !== sourceChatId) throw new DOMException('Chat changed', 'AbortError');
         const analysis = normalizeAnalysis(parsed, paragraphs, messageId);
-        chatState.characters = mergeCharacterUpdates(chatState.characters, analysis.characterUpdates);
+        chatState.characters = mergeCharacterUpdates(chatState.characters, analysis.characterUpdates, grounding);
         chatState.lastAnalyzedMessageId = messageId;
         saveChatState(context, chatState);
         openWorkbench(messageId, analysis.scenes);

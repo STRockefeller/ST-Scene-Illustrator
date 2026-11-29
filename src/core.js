@@ -94,21 +94,59 @@ export function parseAnalysisResponse(raw) {
     }
 }
 
-export function validateAnalysis(data, paragraphCount, maxScenes = 3) {
+export function validateAnalysis(data, paragraphCount, maxScenes = 3, grounding) {
     const errors = [];
     if (!data || !Array.isArray(data.scenes)) return [tr('The scenes array is missing.')];
     if (data.scenes.length < 1 || data.scenes.length > maxScenes) errors.push(tr('The scene count must be between 1 and {max}.', { max: maxScenes }));
     data.scenes.forEach((scene, index) => {
         const label = tr('Scene {number}', { number: index + 1 });
         if (!Number.isInteger(scene.paragraphIndex) || scene.paragraphIndex < 0 || scene.paragraphIndex >= paragraphCount) errors.push(tr('{scene} has an invalid paragraphIndex.', { scene: label }));
-        if (wordCount(scene.directPrompt) < 55) errors.push(tr('{scene} has a direct prompt that is too short.', { scene: label }));
-        if (tagCount(scene.booruPrompt) < 30) errors.push(tr('{scene} has a booru prompt that is too short.', { scene: label }));
+        if (!String(scene.directPrompt ?? '').trim()) errors.push(tr('{scene} has a direct prompt that is too short.', { scene: label }));
+        if (!String(scene.booruPrompt ?? '').trim()) errors.push(tr('{scene} has a booru prompt that is too short.', { scene: label }));
         if (!String(scene.camera ?? '').trim()) errors.push(tr('{scene} is missing camera direction.', { scene: label }));
         if (!String(scene.anchorText ?? '').trim()) errors.push(tr('{scene} is missing a text anchor and could not be positioned automatically. Select a passage in the target message and analyze again, or use Manual mode to enter a prompt and choose the insertion paragraph.', { scene: label }));
         if (!Array.isArray(scene.visibleCharacters)) errors.push(tr('{scene} is missing visible character data.', { scene: label }));
         else if (scene.visibleCharacters.length > 1) errors.push(tr('{scene} must show at most one visible character. Reframe the scene to focus on one character and keep all others outside the frame.', { scene: label }));
 
     });
+    if (grounding) errors.push(...validateCharacterGrounding(data, grounding));
+    return errors;
+}
+
+export function validateCharacterGrounding(data, { characters = {}, sourceText = '' } = {}) {
+    const errors = [];
+    const source = String(sourceText);
+    const known = name => Object.hasOwn(characters, name);
+    const updates = Array.isArray(data.characterUpdates) ? data.characterUpdates : [];
+    const supportedNewNames = new Set();
+    for (const update of updates) {
+        const name = String(update?.name ?? '').trim();
+        const evidence = update?.evidence ?? {};
+        const fields = ['appearance', 'hair', 'clothing', 'condition', 'accessories'];
+        let valid = true;
+        if (!name) { errors.push('Character update has no name.'); continue; }
+        if (!known(name) && !(name && source.includes(name) && evidence.name && source.includes(evidence.name) && evidence.name.includes(name))) {
+            errors.push(`Unknown character "${name}" needs an explicit name and exact name evidence from the target passage; reuse an existing canonical name for aliases.`);
+            valid = false;
+        }
+        for (const field of fields) {
+            if (String(update[field] ?? '').trim() && !(typeof evidence[field] === 'string' && evidence[field].trim() && source.includes(evidence[field]))) {
+                errors.push(`Character "${name}" ${field} needs an exact supporting quote from the target passage, or must be empty.`);
+                valid = false;
+            }
+        }
+        if (!known(name) && !fields.some(field => String(update[field] ?? '').trim())) {
+            errors.push(`New character "${name}" has no supported visual facts.`);
+            valid = false;
+        }
+        if (valid && !known(name)) supportedNewNames.add(name);
+    }
+    for (const scene of data.scenes ?? []) {
+        for (const character of scene.visibleCharacters ?? []) {
+            const name = String(character?.name ?? '').trim();
+            if (!known(name) && !supportedNewNames.has(name)) errors.push(`Visible character "${name}" must reuse a known canonical name or have a verified new-character update.`);
+        }
+    }
     return errors;
 }
 
@@ -128,7 +166,11 @@ export function normalizeAnalysis(data, paragraphs, messageId) {
     return { scenes, characterUpdates: data.characterUpdates ?? [] };
 }
 
-export function mergeCharacterUpdates(current, updates) {
+export function mergeCharacterUpdates(current, updates, grounding) {
+    if (grounding) {
+        const errors = validateCharacterGrounding({ scenes: [], characterUpdates: updates }, { ...grounding, characters: current ?? {} });
+        if (errors.length) throw new Error(errors.join('\n'));
+    }
     const next = structuredClone(current ?? {});
     for (const update of updates ?? []) {
         const name = String(update.name ?? '').trim();
@@ -217,5 +259,3 @@ function clampInteger(value, min, max, fallback) {
     const numeric = Number(value);
     return Number.isInteger(numeric) ? Math.min(max, Math.max(min, numeric)) : fallback;
 }
-function wordCount(value) { return String(value ?? '').trim().split(/\s+/).filter(Boolean).length; }
-function tagCount(value) { return String(value ?? '').split(',').map(value => value.trim()).filter(Boolean).length; }
