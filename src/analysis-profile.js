@@ -1,6 +1,6 @@
 // Send a preset override directly through ST's request services, without selecting
 // a global preset or editing the saved Connection Profile.
-export function sendProfileAnalysis({ context, profile, api, prompt, maxTokens, presetName, signal, proxies }) {
+export function sendProfileAnalysis({ context, profile, api, prompt, maxTokens, presetName, signal, proxies, jsonSchema }) {
     const proxy = proxies.find(item => item.name === profile.proxy);
     const options = { presetName };
     if (api.selected === 'openai') {
@@ -13,6 +13,7 @@ export function sendProfileAnalysis({ context, profile, api, prompt, maxTokens, 
             reverse_proxy: proxy?.url || '', proxy_password: proxy?.password || '',
             custom_prompt_post_processing: profile['prompt-post-processing'],
         };
+        if (jsonSchema) request.json_schema = jsonSchema;
         for (const key of ['vertexai_region', 'zai_endpoint', 'siliconflow_endpoint', 'minimax_endpoint', 'pollinations_endpoint']) request[key] = profile['api-url'];
         return context.ChatCompletionService.processRequest(request, options, false, signal);
     }

@@ -6,6 +6,9 @@ import * as core from '../src/core.js';
 import * as prompts from '../src/prompts.js';
 import { analyzeCharacterState, CHARACTER_SYSTEM } from '../src/character-step.js';
 
+const fullUpdate = value => ({ name: '', appearance: '', hair: '', clothing: '', condition: '', accessories: '', ...value,
+    evidence: { name: '', appearance: '', hair: '', clothing: '', condition: '', accessories: '', ...value.evidence } });
+
 test('character-only analysis validates each update and preserves locked state', async () => {
     const characters = { Alice: { hair: 'black', clothing: 'coat', locked: { hair: true } } };
     const result = await analyzeCharacterState({ characters, sourceText: 'Alice has red hair. Bob wears a coat.', reference: '', chatContext: '', subjectName: '',
@@ -16,7 +19,7 @@ test('character-only analysis validates each update and preserves locked state',
                 { name: 'Alice', hair: 'red', evidence: { hair: 'Alice has red hair.' } },
                 { name: 'Bob', clothing: 'coat', evidence: { name: 'Bob wears a coat.', clothing: 'Bob wears a coat.' } },
                 { name: 'Fake', hair: 'blue', evidence: {} },
-            ] };
+            ].map(fullUpdate) };
         } });
     assert.equal(result.characters.Alice.hair, 'black');
     assert.equal(result.characters.Bob.clothing, 'coat');

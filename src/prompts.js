@@ -22,6 +22,17 @@ export const ANALYSIS_SCHEMA = Object.freeze({
     },
 });
 
+export const CHARACTER_SCHEMA = Object.freeze({
+    name: 'scene_illustrator_characters', strict: true, returnInvalid: true,
+    value: { type: 'object', additionalProperties: false, required: ['characterUpdates'],
+        properties: { characterUpdates: ANALYSIS_SCHEMA.value.properties.characterUpdates } },
+});
+
+export const CHARACTER_SCHEMA_GUIDE = `Return only {"characterUpdates":[...]}. Every item MUST include name, appearance, hair, clothing, condition, accessories and evidence. Every evidence object MUST include name, appearance, hair, clothing, condition, accessories. All field values are strings. Unknown or unchanged fields and their evidence are "". evidence values must be exact quotes from TARGET PASSAGE, never paraphrases, reference quotes or invented text. A new character needs evidence.name containing the exact name and at least one evidenced visual field. Return {"characterUpdates":[]} if nothing can be supported.
+Example ONLY (do not copy these facts unless present in the real target):
+TARGET PASSAGE: Alice wears a red coat.
+OUTPUT: {"characterUpdates":[{"name":"Alice","appearance":"","hair":"","clothing":"red coat","condition":"","accessories":"","evidence":{"name":"Alice","appearance":"","hair":"","clothing":"wears a red coat","condition":"","accessories":""}}]}`;
+
 export const SCHEMA_GUIDE = `Each scene's visibleCharacters must contain zero or one character. characterUpdates may contain multiple characters, including those outside the frame.
 Each characterUpdates item also requires an evidence object with name, appearance, hair, clothing, condition, accessories exact-quote strings.
 Required JSON shape:

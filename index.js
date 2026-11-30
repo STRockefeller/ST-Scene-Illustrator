@@ -207,7 +207,7 @@ async function prepareCharacters(context, messageId, sourceText, subjectName, si
     return await showCharacterStep({ characters: state.characters, subjectName, characterFree, signal, onCancel: cancelActiveJob,
         analyze: async (characters, selected) => analyzeCharacterState({ characters, sourceText, subjectName: selected,
             reference: await collectCharacterReference(context, messageId), chatContext: collectChatContext(context, messageId),
-            request: (prompt, systemPrompt) => requestAnalysis(prompt, signal, { systemPrompt, jsonSchema: null, stage: 'characters' }),
+            request: (prompt, systemPrompt, jsonSchema) => requestAnalysis(prompt, signal, { systemPrompt, jsonSchema, stage: 'characters' }),
         }),
     });
 }
@@ -242,13 +242,15 @@ async function sendAnalysisRequest(userPrompt, signal, { systemPrompt = SCENE_SY
                 throw new Error(tr('The selected analysis preset is unavailable for this profile. Select it again.'));
             }
             return await waitWithAbort(sendProfileAnalysis({ context: getContext(), profile, api, prompt: profilePrompt,
-                maxTokens: settings.maxAnalysisTokens, presetName: settings.analysisPreset, signal, proxies }), signal);
+                maxTokens: settings.maxAnalysisTokens, presetName: settings.analysisPreset, signal, proxies,
+                jsonSchema: jsonSchema?.name === 'scene_illustrator_characters' ? jsonSchema : undefined }), signal);
         }
         const result = await waitWithAbort(ConnectionManagerRequestService.sendRequest(
             settings.connectionProfileId,
             profilePrompt,
             settings.maxAnalysisTokens,
-            { stream: false, signal, extractData: true, includePreset: true, includeInstruct: true },
+            { stream: false, signal, extractData: false, includePreset: true, includeInstruct: true },
+            jsonSchema?.name === 'scene_illustrator_characters' && analysisProfileApi() === 'openai' ? { json_schema: jsonSchema } : {},
         ), signal);
         return result;
     }

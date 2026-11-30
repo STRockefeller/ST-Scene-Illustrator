@@ -1,4 +1,10 @@
 const ZH_TW = {
+    'Character update must be an object.': '角色更新必須是 JSON 物件。',
+    'Missing or invalid character field: {field}.': '缺少角色欄位或格式錯誤：{field}（必須為字串）。',
+    'Missing or invalid evidence object. Exact source quotes are required to verify this update.': '缺少 evidence 證據物件或格式錯誤，無法驗證此更新；必須提供原文逐字引用。',
+    'Missing or invalid evidence field: {field}.': '缺少 evidence.{field} 或格式錯誤（必須為字串）。',
+    'Character repair omitted {name}; its update was skipped.': '修復回應未提供「{name}」的有效更新，已跳過。',
+    'Character analysis failed; unsupported updates were skipped: {reason}': '角色分析未完成，無法驗證的更新已跳過；可沿用既有狀態繼續場景分析。原因：{reason}',
     'Scene subject': '場景主體',
     'Confirm characters and state': '第一步：確認角色與狀態',
     'Character-free scene': '無角色：環境或物件場景',

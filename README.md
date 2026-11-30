@@ -51,7 +51,7 @@ The workspace displays direct and booru-style prompts for review. After confirma
 
 - **Current chat model** uses SillyTavern's native structured generation.
 - **Connection Profile** uses a separate Chat Completion or Text Completion profile while leaving credential management to SillyTavern.
-- Character-state updates are validated individually. Invalid updates are skipped with persistent warnings in the workbench; valid scenes and image prompts remain usable, and valid state updates are saved. State-update failures alone do not trigger a model repair request.
+- The character stage includes a full JSON schema and exact-quote example. Updates are validated individually; malformed output, missing evidence or invalid updates trigger one repair attempt while preserving already valid updates. Remaining invalid updates are skipped with explicit warnings, allowing scene analysis to continue. Cancellation never triggers a retry. The scene stage does not update character state.
 - With a Connection Profile selected, **Analysis preset** can override its generation preset for analysis requests only. It does not switch the active chat preset or edit the profile. The default follows the profile preset; the extension still controls the analysis output token limit.
 - Invalid, incomplete, or malformed analysis output is repaired once automatically. If the repaired result is still invalid, generation stops before any image request is submitted.
 

@@ -27,9 +27,11 @@ test('analysis preset overrides request options while preserving profile connect
     const result = { choices: [{ message: { content: '{}' } }], usage: { completion_tokens: 8 } };
     const service = { processRequest: async (...values) => { args = values; return result; } };
     const context = { ChatCompletionService: service, TextCompletionService: service };
-    const request = { context, profile, prompt, signal, maxTokens: 4000, presetName: 'Analysis preset', proxies: [{ name: 'Proxy', url: 'https://proxy.test', password: 'proxy-ref' }] };
+    const jsonSchema = { name: 'scene_illustrator_characters', value: { type: 'object' } };
+    const request = { context, profile, prompt, signal, maxTokens: 4000, presetName: 'Analysis preset', jsonSchema, proxies: [{ name: 'Proxy', url: 'https://proxy.test', password: 'proxy-ref' }] };
     assert.equal(await sendProfileAnalysis({ ...request, api: { selected: 'openai', source: 'custom' } }), result);
     assert.equal(args[0].messages, prompt);
+    assert.equal(args[0].json_schema, jsonSchema);
     assert.equal(args[0].model, profile.model);
     assert.equal(args[0].custom_url, profile['api-url']);
     assert.equal(args[0].reverse_proxy, 'https://proxy.test');
@@ -37,6 +39,7 @@ test('analysis preset overrides request options while preserving profile connect
     assert.equal(profile.preset, 'Chat preset');
     await sendProfileAnalysis({ ...request, api: { selected: 'textgenerationwebui', type: 'koboldcpp' }, prompt: 'formatted text' });
     assert.equal(args[0].prompt, 'formatted text');
+    assert.equal(args[0].json_schema, undefined);
     assert.equal(args[0].api_server, profile['api-url']);
     assert.deepEqual(args[1], { presetName: 'Analysis preset', instructName: 'Template' });
 });
