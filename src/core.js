@@ -82,20 +82,70 @@ export function splitParagraphs(text) {
     return normalized.split(/\n\s*\n+/).map(part => part.trim()).filter(Boolean);
 }
 
-export function parseAnalysisResponse(raw, depth = 0) {
+export function diagnoseAnalysisResponse(raw) {
+    const choice = raw?.choices?.[0];
+    const candidate = raw?.candidates?.[0];
+    const reason = choice?.finish_reason ?? candidate?.finishReason ?? raw?.stop_reason ?? raw?.incomplete_details?.reason ?? raw?.finish_reason;
+    const refusal = Boolean(choice?.message?.refusal || raw?.refusal || raw?.promptFeedback?.blockReason
+        || raw?.output?.some?.(item => item?.content?.some?.(block => block?.type === 'refusal')));
+    const usage = raw?.usage ?? raw?.usageMetadata;
+    const tokenUsage = {};
+    for (const key of ['prompt_tokens', 'completion_tokens', 'total_tokens', 'input_tokens', 'output_tokens', 'promptTokenCount', 'candidatesTokenCount', 'totalTokenCount', 'thoughtsTokenCount']) {
+        if (Number.isFinite(usage?.[key])) tokenUsage[key] = usage[key];
+    }
+    if (Number.isFinite(usage?.completion_tokens_details?.reasoning_tokens)) tokenUsage.reasoning_tokens = usage.completion_tokens_details.reasoning_tokens;
+    return {
+        finishReason: typeof reason === 'string' ? reason : null,
+        refusal,
+        tokenUsage,
+        responseType: raw === null ? 'null' : Array.isArray(raw) ? 'array' : typeof raw,
+        responseKeys: raw && typeof raw === 'object' ? Object.keys(raw).slice(0, 30) : [],
+        metadataAvailable: Boolean(reason || refusal || usage),
+    };
+}
+
+export function parseAnalysisResponse(raw) {
+    const diagnostics = diagnoseAnalysisResponse(raw);
+    console.debug('Scene Illustrator: analysis response metadata', diagnostics);
+    const reason = diagnostics.finishReason;
+    let message;
+    let code;
+    if (diagnostics.refusal || /^(content_filter|SAFETY|RECITATION|BLOCKLIST|PROHIBITED_CONTENT)$/i.test(reason || '')) {
+        code = 'ANALYSIS_REFUSED';
+        message = tr('The analysis model refused or the provider blocked the response.');
+    } else if (/^(length|max_tokens|MAX_TOKENS|max_output_tokens)$/i.test(reason || '')) {
+        code = 'ANALYSIS_TOKEN_LIMIT';
+        message = tr('The analysis output reached the token limit. Increase the analysis token limit or shorten the context.');
+    }
+    try {
+        if (message) throw new Error(message);
+        return parseAnalysisContent(raw);
+    } catch (error) {
+        error.code = code || (raw && typeof raw === 'object' ? 'ANALYSIS_RESPONSE_FORMAT' : 'ANALYSIS_INVALID_CONTENT');
+        error.diagnostics = diagnostics;
+        if (!diagnostics.metadataAvailable) error.message += ' ' + tr('The upstream interface did not provide finish status or token usage; the cause cannot be confirmed.');
+        console.warn('Scene Illustrator: analysis response diagnostic', { code: error.code, ...diagnostics });
+        throw error;
+    }
+}
+
+function parseAnalysisContent(raw, depth = 0) {
     if (depth > 6) throw new Error(tr('The analysis model did not return valid JSON.'));
     if (raw && typeof raw === 'object') {
         if (Object.hasOwn(raw, 'scenes')) return raw;
         // Unwrap known transport envelopes only, never arbitrary scene-shaped data.
         const content = raw.choices?.[0]?.message?.content ?? raw.choices?.[0]?.text
-            ?? raw.content ?? raw.response ?? raw.text;
+            ?? raw.content ?? raw.response ?? raw.text ?? raw.output_text
+            ?? (Array.isArray(raw.output) ? raw.output.flatMap(item => item?.content ?? []) : undefined)
+            ?? raw.candidates?.[0]?.content?.parts?.map(part => ({ type: 'text', text: part.text }));
         if (Array.isArray(content)) {
-            const text = content.filter(block => block?.type === 'text' && typeof block.text === 'string').map(block => block.text).join('\n');
-            if (text.trim()) return parseAnalysisResponse(text, depth + 1);
+            const text = content.filter(block => ['text', 'output_text'].includes(block?.type) && typeof block.text === 'string').map(block => block.text).join('\n');
+            if (text.trim()) return parseAnalysisContent(text, depth + 1);
         } else if (typeof content === 'string' || (content && typeof content === 'object')) {
-            return parseAnalysisResponse(content, depth + 1);
+            return parseAnalysisContent(content, depth + 1);
         }
-        return raw;
+        if (!Object.keys(raw).length) return raw;
+        throw new Error(tr('The response contains no readable analysis text. The response format may be unsupported or its text is empty.'));
     }
     const text = String(raw ?? '').trim();
     if (!text) throw new Error(tr('The analysis model returned empty content.'));
@@ -109,7 +159,7 @@ export function parseAnalysisResponse(raw, depth = 0) {
         catch { throw new Error(tr('The analysis model did not return valid JSON.')); }
     }
     return parsed && (typeof parsed === 'object' || typeof parsed === 'string')
-        ? parseAnalysisResponse(parsed, depth + 1) : parsed;
+        ? parseAnalysisContent(parsed, depth + 1) : parsed;
 }
 
 export function validateAnalysis(data, paragraphCount, maxScenes = 3, grounding) {

@@ -198,7 +198,7 @@ async function requestAnalysis(userPrompt, signal) {
             settings.maxAnalysisTokens,
             { stream: false, signal, extractData: true, includePreset: true, includeInstruct: true },
         ), signal);
-        return result?.content ?? result;
+        return result;
     }
     return await waitWithAbort(generateRawData({ prompt: userPrompt, systemPrompt: SYSTEM_PROMPT, responseLength: settings.maxAnalysisTokens, jsonSchema: ANALYSIS_SCHEMA }), signal);
 }

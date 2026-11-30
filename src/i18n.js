@@ -1,4 +1,8 @@
 const ZH_TW = {
+    'The analysis model refused or the provider blocked the response.': '分析模型拒絕回應，或供應商封鎖了回應。',
+    'The analysis output reached the token limit. Increase the analysis token limit or shorten the context.': '分析輸出已達 token 上限。請提高分析 token 上限或縮短上下文。',
+    'The upstream interface did not provide finish status or token usage; the cause cannot be confirmed.': '上游介面未提供結束狀態或 token 用量，無法確認實際原因。',
+    'The response contains no readable analysis text. The response format may be unsupported or its text is empty.': '回應中找不到可讀取的分析文字：可能是程式尚未支援此回應格式，或文字欄位為空。',
     'Extra requirements (optional)': '額外要求（選填，優先於 AI 自行判讀）',
     'e.g. close-up, looking at the camera': '例如：臉部特寫、看向鏡頭',
     '{scene} must be an object.': '{scene} 必須是場景物件。',
