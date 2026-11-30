@@ -47,6 +47,7 @@
 .scene-illustrator-settings label, .scene-illustrator-workbench label { min-width: 0; overflow-wrap: anywhere; }
 .scene-illustrator-settings .si-icon-button,
 .scene-illustrator-workbench .si-icon-button,
+.si-error-dialog .si-icon-button,
 .scene-illustrator-selection.si-icon-button {
     display: inline-flex;
     align-items: center;

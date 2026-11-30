@@ -13,7 +13,10 @@ export function showAnalysisError(error, report = {}) {
     text.setAttribute('aria-label', tr('Diagnostic report'));
     text.value = JSON.stringify({ time: new Date().toISOString(), message: error.message || String(error), code: error.code, diagnostics: error.diagnostics, ...report }, null, 2);
     const copy = dialog.querySelector('.si-copy-error');
-    copy.textContent = tr('Copy diagnostic report');
+    copy.className = 'menu_button si-copy-error si-icon-button';
+    copy.innerHTML = '<i class="fa-solid fa-copy" aria-hidden="true"></i>';
+    copy.title = tr('Copy diagnostic report');
+    copy.setAttribute('aria-label', copy.title);
     copy.addEventListener('click', async () => {
         try {
             await navigator.clipboard.writeText(text.value);
@@ -24,7 +27,10 @@ export function showAnalysisError(error, report = {}) {
         }
     });
     const close = dialog.querySelector('.si-close-error');
-    close.textContent = tr('Close');
+    close.className = 'menu_button si-close-error si-icon-button';
+    close.innerHTML = '<i class="fa-solid fa-xmark" aria-hidden="true"></i>';
+    close.title = tr('Close');
+    close.setAttribute('aria-label', close.title);
     close.addEventListener('click', () => dialog.close());
     dialog.addEventListener('close', () => {
         dialog.remove();
