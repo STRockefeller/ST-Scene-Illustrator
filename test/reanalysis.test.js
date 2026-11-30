@@ -22,6 +22,7 @@ function harness(responses) {
     const card = { closest: () => overlay, querySelector: selector => ({ value: selector === '.si-subject' ? 'Alice' : 'Close-up, looking at camera' }), replaceWith: value => { replacement = value; } };
     const globals = { ...core, ...prompts, AbortController, DOMException, console,
         showBusyIndicator: () => ({ close() {}, update() {} }), cancelActiveJob: () => {},
+        showAnalysisError: error => errors.push(error.message), analysisErrorReport: () => ({}),
         activeJob: null, tr: value => value, getContext: () => context, getChatState: () => state,
         syncSceneFromCard: () => {}, collectCharacterReference: async () => 'reference', collectChatContext: () => 'context',
         requestAnalysis: async prompt => { requests.push(prompt); return responses(requests.length, globals); },

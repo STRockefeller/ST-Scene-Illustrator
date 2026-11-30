@@ -1,4 +1,8 @@
 const ZH_TW = {
+    'Diagnostic report': '診斷報告',
+    'Copy diagnostic report': '複製診斷報告',
+    'Copied.': '已複製。',
+    'Copy unavailable. Select the report and copy it manually.': '無法自動複製。請選取報告後手動複製。',
     'The analysis model refused or the provider blocked the response.': '分析模型拒絕回應，或供應商封鎖了回應。',
     'The analysis output reached the token limit. Increase the analysis token limit or shorten the context.': '分析輸出已達 token 上限。請提高分析 token 上限或縮短上下文。',
     'The upstream interface did not provide finish status or token usage; the cause cannot be confirmed.': '上游介面未提供結束狀態或 token 用量，無法確認實際原因。',

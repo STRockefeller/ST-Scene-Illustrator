@@ -2,6 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { diagnoseAnalysisResponse, parseAnalysisResponse } from '../src/core.js';
 
+test('empty primary text does not hide a valid alternate response', () => {
+    assert.deepEqual(parseAnalysisResponse({ content: '', response: '{"scenes":[]}' }), { scenes: [] });
+    assert.deepEqual(parseAnalysisResponse({ content: [{ type: 'thinking', text: 'private' }], response: '{"scenes":[]}' }), { scenes: [] });
+});
+
 test('token exhaustion is identified even when partial text exists', () => {
     const raw = { choices: [{ finish_reason: 'length', message: { content: '{' } }], usage: { completion_tokens: 4000, completion_tokens_details: { reasoning_tokens: 3900 } } };
     assert.throws(() => parseAnalysisResponse(raw), error => error.code === 'ANALYSIS_TOKEN_LIMIT' && error.diagnostics.tokenUsage.reasoning_tokens === 3900);

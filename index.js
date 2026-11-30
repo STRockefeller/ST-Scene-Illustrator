@@ -9,11 +9,11 @@ import { SlashCommand } from '/scripts/slash-commands/SlashCommand.js';
 import { DEFAULT_SETTINGS, METADATA_KEY, METADATA_VERSION, MODULE_NAME } from './src/constants.js';
 import {
     buildImagineCommand, coerceAnalysisPayload, composeNegativePrompt, composePromptPrefix, createChatState, createEmptyCharacterState, findParagraphElement, hasSceneMarkdown, isTemporaryImageUrl, mergeCharacterUpdates, stripAllSceneMarkdown, upsertSceneMarkdown,
-    normalizeAnalysis, normalizeSettings, parseAnalysisResponse, scenePrompt, splitParagraphs, validateAnalysis,
+    normalizeAnalysis, normalizeSettings, parseAnalysisResponse, diagnoseAnalysisResponse, scenePrompt, splitParagraphs, validateAnalysis,
 } from './src/core.js';
 import { ANALYSIS_SCHEMA, SYSTEM_PROMPT, buildAnalysisPrompt, buildRepairPrompt } from './src/prompts.js';
 import { localizeSettings, tr } from './src/i18n.js';
-import { compactButtons, showBusyIndicator } from './src/ui.js';
+import { compactButtons, showBusyIndicator, showAnalysisError } from './src/ui.js';
 
 let settings = normalizeSettings();
 let activeJob = null;
@@ -166,10 +166,12 @@ async function analyzeMessage(messageId, selectionText) {
         let errors;
         try { parsed = coerceAnalysisPayload(parseAnalysisResponse(raw), paragraphs); errors = validateAnalysis(parsed, paragraphs.length, selectionText ? 1 : settings.maxScenes, grounding); }
         catch (error) { errors = [error.message]; }
+        if (activeJob?.attempts?.length) activeJob.attempts.at(-1).validationErrors = errors;
         if (errors.length) {
             raw = await requestAnalysis(buildRepairPrompt(typeof raw === 'string' ? raw : JSON.stringify(raw), errors, prompt), controller.signal);
             parsed = coerceAnalysisPayload(parseAnalysisResponse(raw), paragraphs);
             errors = validateAnalysis(parsed, paragraphs.length, selectionText ? 1 : settings.maxScenes, grounding);
+            if (activeJob?.attempts?.length) activeJob.attempts.at(-1).validationErrors = errors;
             if (errors.length) {
                 console.warn('Scene Illustrator: analysis still invalid after repair', { errors, raw });
                 throw new Error(errors.join('\n'));
@@ -183,11 +185,28 @@ async function analyzeMessage(messageId, selectionText) {
         saveChatState(context, chatState);
         openWorkbench(messageId, analysis.scenes);
     } catch (error) {
-        if (error.name !== 'AbortError') { console.error(error); toastr.error(error.message, tr('Scene analysis failed')); }
+        if (error.name !== 'AbortError') { console.error(error); busy.close(); showAnalysisError(error, analysisErrorReport()); }
     } finally { activeJob = null; busy.close(); }
 }
 
 async function requestAnalysis(userPrompt, signal) {
+    const attempt = { attempt: (activeJob?.attempts?.length || 0) + 1, source: settings.analysisSource, maxTokens: settings.maxAnalysisTokens };
+    if (activeJob) (activeJob.attempts ??= []).push(attempt);
+    try {
+        const result = await sendAnalysisRequest(userPrompt, signal);
+        Object.assign(attempt, diagnoseAnalysisResponse(result));
+        return result;
+    } catch (error) {
+        attempt.requestError = error.message;
+        throw error;
+    }
+}
+
+function analysisErrorReport() {
+    return { diagnosticVersion: 2, attempts: activeJob?.attempts || [] };
+}
+
+async function sendAnalysisRequest(userPrompt, signal) {
     if (settings.analysisSource === 'profile') {
         if (!settings.connectionProfileId) throw new Error(tr('Select a Connection Profile first.'));
         const messages = [{ role: 'system', content: SYSTEM_PROMPT }, { role: 'user', content: userPrompt }];
@@ -390,10 +409,12 @@ async function reanalyzeScene(card, scene, index) {
         let errors;
         try { parsed = coerceAnalysisPayload(parseAnalysisResponse(raw), paragraphs); errors = validateAnalysis(parsed, paragraphs.length, 1, grounding); }
         catch (error) { errors = [error.message]; }
+        if (activeJob?.attempts?.length) activeJob.attempts.at(-1).validationErrors = errors;
         if (errors.length) {
             raw = await requestAnalysis(buildRepairPrompt(typeof raw === 'string' ? raw : JSON.stringify(raw), errors, prompt), controller.signal);
             parsed = coerceAnalysisPayload(parseAnalysisResponse(raw), paragraphs);
             errors = validateAnalysis(parsed, paragraphs.length, 1, grounding);
+            if (activeJob?.attempts?.length) activeJob.attempts.at(-1).validationErrors = errors;
             if (errors.length) {
                 console.warn('Scene Illustrator: analysis still invalid after repair', { errors, raw });
                 throw new Error(errors.join('\n'));
@@ -411,7 +432,7 @@ async function reanalyzeScene(card, scene, index) {
         progress.textContent = tr('Scene reanalyzed. Previous candidates were cleared.');
     } catch (error) {
         progress.textContent = '';
-        if (error.name !== 'AbortError') toastr.error(error.message, tr('Scene analysis failed'));
+        if (error.name !== 'AbortError') { busy.close(); showAnalysisError(error, analysisErrorReport()); }
     } finally {
         controls.forEach(([element, disabled]) => { element.disabled = disabled; });
         activeJob = null;

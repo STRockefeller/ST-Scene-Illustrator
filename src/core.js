@@ -100,6 +100,7 @@ export function diagnoseAnalysisResponse(raw) {
         tokenUsage,
         responseType: raw === null ? 'null' : Array.isArray(raw) ? 'array' : typeof raw,
         responseKeys: raw && typeof raw === 'object' ? Object.keys(raw).slice(0, 30) : [],
+        textLengths: Object.fromEntries(['content', 'response', 'text', 'output_text'].filter(key => typeof raw?.[key] === 'string').map(key => [key, raw[key].length])),
         metadataAvailable: Boolean(reason || refusal || usage),
     };
 }
@@ -134,10 +135,11 @@ function parseAnalysisContent(raw, depth = 0) {
     if (raw && typeof raw === 'object') {
         if (Object.hasOwn(raw, 'scenes')) return raw;
         // Unwrap known transport envelopes only, never arbitrary scene-shaped data.
-        const content = raw.choices?.[0]?.message?.content ?? raw.choices?.[0]?.text
-            ?? raw.content ?? raw.response ?? raw.text ?? raw.output_text
-            ?? (Array.isArray(raw.output) ? raw.output.flatMap(item => item?.content ?? []) : undefined)
-            ?? raw.candidates?.[0]?.content?.parts?.map(part => ({ type: 'text', text: part.text }));
+        const content = [raw.choices?.[0]?.message?.content, raw.choices?.[0]?.text,
+            raw.content, raw.response, raw.text, raw.output_text,
+            Array.isArray(raw.output) ? raw.output.flatMap(item => item?.content ?? []) : undefined,
+            raw.candidates?.[0]?.content?.parts?.map(part => ({ type: 'text', text: part.text }))]
+            .find(value => typeof value === 'string' ? value.trim() : Array.isArray(value) ? value.some(block => ['text', 'output_text'].includes(block?.type) && block.text?.trim()) : value && typeof value === 'object');
         if (Array.isArray(content)) {
             const text = content.filter(block => ['text', 'output_text'].includes(block?.type) && typeof block.text === 'string').map(block => block.text).join('\n');
             if (text.trim()) return parseAnalysisContent(text, depth + 1);
