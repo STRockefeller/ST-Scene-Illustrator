@@ -6,6 +6,29 @@ import { CHARACTER_SCHEMA } from '../src/prompts.js';
 const update = name => ({ name, appearance: '', hair: '', clothing: 'coat', condition: '', accessories: '', evidence: { name, appearance: '', hair: '', clothing: `${name} wears a coat.`, condition: '', accessories: '' } });
 const input = { characters: {}, sourceText: 'Alice wears a coat. Bob wears a coat.', reference: '', chatContext: '', subjectName: '' };
 
+test('new character initialization can combine card appearance and current narrative facts', async () => {
+    let calls = 0;
+    const result = await analyzeCharacterState({ characters: {}, sourceText: 'She takes folded banknotes from her pocket.',
+        reference: 'Character name: Kiki\ndescription:\nKiki has brown hair and green eyes. She wears a blue coat.', chatContext: 'Kiki enters the room.', subjectName: '',
+        request: async prompt => {
+            calls++;
+            assert.match(prompt, /Initialize missing appearance and hair/);
+            return { characterUpdates: [{ name: 'Kiki', appearance: 'green eyes', hair: 'brown hair', clothing: 'blue coat', condition: '', accessories: 'folded banknotes', evidence: {
+                name: 'Kiki', appearance: 'green eyes', hair: 'brown hair', clothing: 'blue coat', condition: '', accessories: 'takes folded banknotes from her pocket',
+            } }] };
+        } });
+    assert.equal(calls, 1);
+    assert.equal(result.characters.Kiki.hair, 'brown hair');
+    assert.equal(result.characters.Kiki.accessories, 'folded banknotes');
+    assert.deepEqual(result.warnings, []);
+});
+
+test('quotes cannot be fabricated by crossing source boundaries', async () => {
+    const result = await analyzeCharacterState({ ...input, sourceText: 'Alice', reference: 'wears a coat.', request: async () => ({ characterUpdates: [{ ...update('Alice'), evidence: { ...update('Alice').evidence, clothing: 'Alice\n\nwears a coat.' } }] }) });
+    assert.equal(result.characters.Alice, undefined);
+    assert.ok(result.warnings.length);
+});
+
 test('missing evidence gets one repair with full schema, example and original source', async () => {
     let calls = 0;
     const result = await analyzeCharacterState({ ...input, request: async (prompt, _system, schema) => {

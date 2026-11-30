@@ -1,4 +1,5 @@
 const ZH_TW = {
+    'Evidence for {field} does not occur verbatim in the target passage, character reference, or recent context.': 'evidence.{field} 的引用未逐字出現在目標段落、角色參考或近期對話中。',
     'Character update must be an object.': '角色更新必須是 JSON 物件。',
     'Missing or invalid character field: {field}.': '缺少角色欄位或格式錯誤：{field}（必須為字串）。',
     'Missing or invalid evidence object. Exact source quotes are required to verify this update.': '缺少 evidence 證據物件或格式錯誤，無法驗證此更新；必須提供原文逐字引用。',

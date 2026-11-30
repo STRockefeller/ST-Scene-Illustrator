@@ -284,7 +284,12 @@ async function collectCharacterReference(context, targetId) {
             ? characters.filter(character => named.includes(character?.name))
             : [characters[context.characterId]].filter(Boolean);
         for (const character of activeCharacters) {
-            references.push(JSON.stringify({ name: character.name, description: character.description, scenario: character.scenario, personality: character.personality }));
+            const data = character.data || {};
+            references.push(`Character name: ${character.name || data.name || ''}`);
+            for (const field of ['description', 'personality', 'scenario', 'mes_example']) {
+                const value = character[field] || data[field];
+                if (typeof value === 'string' && value.trim()) references.push(`${field}:\n${value}`);
+            }
         }
         if (power_user.persona_description) references.push(`User persona: ${power_user.persona_description}`);
         try {
