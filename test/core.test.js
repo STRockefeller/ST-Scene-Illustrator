@@ -200,6 +200,28 @@ test('selection grounding excludes unrelated context and permits canonical exist
     assert.ok(validateCharacterGrounding({ characterUpdates: [{ name: 'Alice', condition: 'injured', evidence: {} }] }, grounding).length);
 });
 
+test('initial selection analysis keeps the selected moment authoritative over conflicting background', () => {
+    const selection = 'Alice穿著紅衣，蹲下撿起鑰匙。';
+    const prompt = buildAnalysisPrompt({ selectionText: selection, maxScenes: 3,
+        paragraphs: ['Alice站在窗邊。', selection, 'Alice走出房間。'],
+        characterState: { Alice: { clothing: 'blue coat' } },
+        characterReference: 'Alice usually wears blue.', chatContext: 'Alice was standing by the window.' });
+    assert.match(prompt, /SELECTION MODE: Produce exactly one scene/);
+    assert.ok(prompt.lastIndexOf(selection) > prompt.indexOf('RECENT CHAT CONTEXT:'));
+    assert.match(prompt, /not as a menu of alternative scenes/);
+    assert.match(prompt, /both image prompts depict this selected moment/);
+    assert.match(SYSTEM_PROMPT, /must not override explicit selected clothing/);
+    assert.doesNotMatch(SYSTEM_PROMPT, /manually locked state, current tracker\/state metadata, recent narrative/);
+    assert.ok(buildRepairPrompt('{}', ['wrong moment'], prompt).includes(prompt));
+});
+
+test('full-message analysis retains scene selection without a selected-passage brief', () => {
+    const prompt = buildAnalysisPrompt({ selectionText: '  ', maxScenes: 3,
+        paragraphs: ['Alice waves.'], characterState: {}, characterReference: '', chatContext: '' });
+    assert.match(prompt, /Select between 1 and 3/);
+    assert.doesNotMatch(prompt, /SELECTION MODE:|SELECTED PASSAGE \(primary image brief/);
+});
+
 test('repair request preserves original selection, state and references', () => {
     const original = buildAnalysisPrompt({ selectionText: 'Alice waves.', paragraphs: ['Alice waves.'], characterState: { Alice: { hair: 'black' } }, characterReference: 'reference', chatContext: 'earlier chat' });
     const repair = buildRepairPrompt('{bad}', ['invalid'], original);
