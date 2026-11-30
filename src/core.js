@@ -135,7 +135,7 @@ export function parseAnalysisResponse(raw) {
 function parseAnalysisContent(raw, depth = 0) {
     if (depth > 6) throw new Error(tr('The analysis model did not return valid JSON.'));
     if (raw && typeof raw === 'object') {
-        if (Object.hasOwn(raw, 'scenes')) return raw;
+        if (Object.hasOwn(raw, 'scenes') || Object.hasOwn(raw, 'characterUpdates')) return raw;
         // Unwrap known transport envelopes only, never arbitrary scene-shaped data.
         const content = [raw.choices?.[0]?.message?.content, raw.choices?.[0]?.text,
             raw.content, raw.response, raw.text, raw.output_text,
@@ -182,8 +182,27 @@ export function validateAnalysis(data, paragraphCount, maxScenes = 3, grounding)
         else if (scene.visibleCharacters.length > 1) errors.push(tr('{scene} must show at most one visible character. Reframe the scene to focus on one character and keep all others outside the frame.', { scene: label }));
 
     });
-    if (grounding && data.scenes.every(scene => scene && typeof scene === 'object' && !Array.isArray(scene))) errors.push(...validateCharacterGrounding(data, grounding));
+    // State-update evidence failures must not invalidate usable image prompts.
+    if (grounding?.subjectName) {
+        if (!Object.hasOwn(grounding.characters ?? {}, grounding.subjectName)) errors.push('The designated subject must exist in character state.');
+        if (data.scenes.length !== 1 || data.scenes.some(scene => scene?.visibleCharacters?.length !== 1 || scene.visibleCharacters[0]?.name !== grounding.subjectName)) errors.push('Return exactly one scene whose sole visible character is the user-designated subject: ' + grounding.subjectName);
+    }
+    if (grounding?.characterFree && data.scenes.some(scene => scene?.visibleCharacters?.length)) errors.push(tr('Character-free scenes must not contain visible characters.'));
     return errors;
+}
+
+export function filterCharacterUpdates(updates, grounding) {
+    const accepted = [];
+    const warnings = [];
+    for (const update of Array.isArray(updates) ? updates : []) {
+        const errors = !update || typeof update !== 'object' || Array.isArray(update)
+            ? ['Character update must be an object.']
+            : validateCharacterGrounding({ characterUpdates: [update] }, { ...grounding, subjectName: '' });
+        if (grounding.subjectName && update?.name !== grounding.subjectName) errors.push('Update only the user-designated subject: ' + grounding.subjectName);
+        if (errors.length) warnings.push(tr('Skipped character update for {name}: {reason}', { name: update?.name || '?', reason: errors.join('\n') }));
+        else accepted.push(update);
+    }
+    return { accepted, warnings };
 }
 
 export function validateCharacterGrounding(data, { characters = {}, sourceText = '', subjectName = '' } = {}) {

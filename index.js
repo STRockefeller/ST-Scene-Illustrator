@@ -5,6 +5,7 @@ import { ConnectionManagerRequestService } from '/scripts/extensions/shared.js';
 import { getPresetManager } from '/scripts/preset-manager.js';
 import { proxies } from '/scripts/openai.js';
 import { sendProfileAnalysis } from './src/analysis-profile.js';
+import { showCharacterStep, analyzeCharacterState } from './src/character-step.js';
 import { waitWithAbort } from './src/cancellation.js';
 import { SlashCommandAbortController } from '/scripts/slash-commands/SlashCommandAbortController.js';
 import { SlashCommandParser } from '/scripts/slash-commands/SlashCommandParser.js';
@@ -14,7 +15,7 @@ import {
     buildImagineCommand, coerceAnalysisPayload, composeNegativePrompt, composePromptPrefix, createChatState, createEmptyCharacterState, findParagraphElement, hasSceneMarkdown, isTemporaryImageUrl, mergeCharacterUpdates, stripAllSceneMarkdown, upsertSceneMarkdown,
     normalizeAnalysis, normalizeSettings, parseAnalysisResponse, diagnoseAnalysisResponse, scenePrompt, splitParagraphs, validateAnalysis,
 } from './src/core.js';
-import { ANALYSIS_SCHEMA, SYSTEM_PROMPT, buildAnalysisPrompt, buildRepairPrompt } from './src/prompts.js';
+import { ANALYSIS_SCHEMA, SCENE_SYSTEM_PROMPT, buildAnalysisPrompt, buildRepairPrompt } from './src/prompts.js';
 import { localizeSettings, tr } from './src/i18n.js';
 import { compactButtons, showBusyIndicator, showAnalysisError } from './src/ui.js';
 
@@ -160,15 +161,18 @@ async function analyzeMessage(messageId, selectionText) {
 
     const controller = new AbortController();
     activeJob = { kind: 'analysis', controller, cancelled: false };
-    const busy = showBusyIndicator(tr('Analyzing scenes and character state…'), cancelActiveJob);
+    let busy;
     try {
         const chatState = getChatState(context);
+        const confirmed = await prepareCharacters(context, messageId, selectionText || paragraphs.join('\n\n'), '', controller.signal);
+        if (!confirmed || getContext().chatId !== sourceChatId || controller.signal.aborted) return;
+        busy = showBusyIndicator(tr('Analyzing scenes…'), cancelActiveJob);
         const prompt = buildAnalysisPrompt({
-            selectionText, maxScenes: selectionText ? 1 : settings.maxScenes, paragraphs,
-            characterState: chatState.characters, characterReference: await collectCharacterReference(context, messageId),
+            selectionText, maxScenes: selectionText || confirmed.subjectName ? 1 : settings.maxScenes, paragraphs, subjectName: confirmed.subjectName, sceneOnly: true, characterFree: confirmed.characterFree,
+            characterState: confirmed.characters, characterReference: await collectCharacterReference(context, messageId),
             chatContext: collectChatContext(context, messageId),
         });
-        const grounding = { characters: chatState.characters, sourceText: selectionText || paragraphs.join('\n\n') };
+        const grounding = { characters: confirmed.characters, sourceText: selectionText || paragraphs.join('\n\n'), subjectName: confirmed.subjectName, characterFree: confirmed.characterFree };
         let raw = await requestAnalysis(prompt, controller.signal);
         let parsed;
         let errors;
@@ -187,21 +191,33 @@ async function analyzeMessage(messageId, selectionText) {
         }
         if (activeJob?.cancelled || getContext().chatId !== sourceChatId) throw new DOMException('Chat changed', 'AbortError');
         const analysis = normalizeAnalysis(parsed, paragraphs, messageId);
-        for (const scene of analysis.scenes) scene.analysisSelection = selectionText || '';
-        chatState.characters = mergeCharacterUpdates(chatState.characters, analysis.characterUpdates, grounding);
+        const accepted = []; const warnings = confirmed.warnings;
+        for (const scene of analysis.scenes) { scene.analysisSelection = selectionText || ''; scene.updateWarnings = warnings; scene.subjectName = confirmed.subjectName; scene.characterFree = confirmed.characterFree; }
+        chatState.characters = mergeCharacterUpdates(confirmed.characters, accepted, grounding);
         chatState.lastAnalyzedMessageId = messageId;
         saveChatState(context, chatState);
         openWorkbench(messageId, analysis.scenes);
     } catch (error) {
-        if (error.name !== 'AbortError') { console.error(error); busy.close(); showAnalysisError(error, analysisErrorReport()); }
-    } finally { activeJob = null; busy.close(); }
+        if (error.name !== 'AbortError') { console.error(error); busy?.close(); showAnalysisError(error, analysisErrorReport()); }
+    } finally { activeJob = null; busy?.close(); }
 }
 
-async function requestAnalysis(userPrompt, signal) {
+async function prepareCharacters(context, messageId, sourceText, subjectName, signal, characterFree = false) {
+    const state = getChatState(context);
+    return await showCharacterStep({ characters: state.characters, subjectName, characterFree, signal, onCancel: cancelActiveJob,
+        analyze: async (characters, selected) => analyzeCharacterState({ characters, sourceText, subjectName: selected,
+            reference: await collectCharacterReference(context, messageId), chatContext: collectChatContext(context, messageId),
+            request: (prompt, systemPrompt) => requestAnalysis(prompt, signal, { systemPrompt, jsonSchema: null, stage: 'characters' }),
+        }),
+    });
+}
+
+async function requestAnalysis(userPrompt, signal, options = {}) {
     const attempt = { attempt: (activeJob?.attempts?.length || 0) + 1, source: settings.analysisSource, maxTokens: settings.maxAnalysisTokens, preset: settings.analysisSource === 'profile' ? settings.analysisPreset || '(profile default)' : '(current)' };
     if (activeJob) (activeJob.attempts ??= []).push(attempt);
     try {
-        const result = await sendAnalysisRequest(userPrompt, signal);
+        attempt.stage = options.stage || 'scenes';
+        const result = await sendAnalysisRequest(userPrompt, signal, options);
         Object.assign(attempt, diagnoseAnalysisResponse(result));
         return result;
     } catch (error) {
@@ -214,10 +230,10 @@ function analysisErrorReport() {
     return { diagnosticVersion: 2, attempts: activeJob?.attempts || [] };
 }
 
-async function sendAnalysisRequest(userPrompt, signal) {
+async function sendAnalysisRequest(userPrompt, signal, { systemPrompt = SCENE_SYSTEM_PROMPT, jsonSchema = ANALYSIS_SCHEMA } = {}) {
     if (settings.analysisSource === 'profile') {
         if (!settings.connectionProfileId) throw new Error(tr('Select a Connection Profile first.'));
-        const messages = [{ role: 'system', content: SYSTEM_PROMPT }, { role: 'user', content: userPrompt }];
+        const messages = [{ role: 'system', content: systemPrompt }, { role: 'user', content: userPrompt }];
         const profilePrompt = ConnectionManagerRequestService.constructPrompt(messages, settings.connectionProfileId);
         if (settings.analysisPreset) {
             const profile = ConnectionManagerRequestService.getProfile(settings.connectionProfileId);
@@ -236,7 +252,7 @@ async function sendAnalysisRequest(userPrompt, signal) {
         ), signal);
         return result;
     }
-    return await waitWithAbort(generateRawData({ prompt: userPrompt, systemPrompt: SYSTEM_PROMPT, responseLength: settings.maxAnalysisTokens, jsonSchema: ANALYSIS_SCHEMA }), signal);
+    return await waitWithAbort(generateRawData({ prompt: userPrompt, systemPrompt, responseLength: settings.maxAnalysisTokens, jsonSchema }), signal);
 }
 
 function collectChatContext(context, targetId) {
@@ -337,6 +353,17 @@ function createSceneCard(scene, index) {
     card.className = 'si-scene-card';
     card.dataset.sceneId = scene.id;
     card.innerHTML = `<div class="si-scene-head"><strong></strong><label><input type="checkbox" class="si-enabled" checked> ${tr('Generate this scene')}</label></div><div class="si-scene-meta"><label>${tr('Insert after paragraph')}</label><input class="text_pole si-paragraph" type="number" min="0"><label>${tr('Prompt style')}</label><select class="text_pole si-style"><option value="direct">${tr('Direct description')}</option><option value="booru">Booru tags</option></select></div><label>${tr('Direct description prompt')}<textarea class="text_pole si-direct"></textarea></label><label>Booru tags<textarea class="text_pole si-booru"></textarea></label><label>Negative prompt<textarea class="text_pole si-negative"></textarea></label><details class="si-actual-prompt" open><summary>${tr('Fixed prompt sent to the image model')}</summary><div><b>Positive</b><pre class="si-actual-positive"></pre><b>Negative</b><pre class="si-actual-negative"></pre></div></details><div class="si-candidates"></div>`;
+    if (scene.updateWarnings?.length) {
+        const warning = document.createElement('details');
+        warning.className = 'si-update-warning';
+        warning.open = true;
+        const summary = document.createElement('summary');
+        summary.textContent = tr('Some character updates were skipped. Scene prompts are available.');
+        const detail = document.createElement('p');
+        detail.textContent = scene.updateWarnings.join('\n\n');
+        warning.append(summary, detail);
+        card.prepend(warning);
+    }
     const reanalysis = document.createElement('div');
     reanalysis.className = 'si-reanalysis';
     reanalysis.innerHTML = `<label>${tr('Subject for reanalysis')}<select class="text_pole si-subject"></select></label><button class="menu_button si-edit-subject">${tr('Add / edit character state')}</button><button class="menu_button si-reanalyze">${tr('Reanalyze scene')}</button><label class="si-extra-requirements-label">${tr('Extra requirements (optional)')}<input type="text" class="text_pole si-extra-requirements" maxlength="500" placeholder="${tr('e.g. close-up, looking at the camera')}"></label><small>${tr('Selected character becomes the sole subject. Unknown details remain omitted.')}</small>`;
@@ -404,7 +431,7 @@ async function reanalyzeScene(card, scene, index) {
     const paragraphs = splitParagraphs(stripAllSceneMarkdown(context.chat?.[scene.messageId]?.mes || ''));
     const selectionText = scene.analysisSelection || paragraphs[scene.paragraphIndex];
     if (!selectionText) return toastr.error(tr('The target message has no text to analyze.'));
-    const subjectName = card.querySelector('.si-subject').value;
+    let subjectName = card.querySelector('.si-subject').value;
     const extraRequirements = card.querySelector('.si-extra-requirements').value.trim();
     scene.extraRequirements = extraRequirements;
     const controller = new AbortController();
@@ -412,15 +439,19 @@ async function reanalyzeScene(card, scene, index) {
     const controls = [...overlay.querySelectorAll('button, input, select, textarea')].map(element => [element, element.disabled]);
     controls.forEach(([element]) => { element.disabled = !element.matches('.si-cancel-job, .si-close'); });
     const progress = overlay.querySelector('.si-progress');
-    progress.textContent = tr('Analyzing scenes and character state…');
-    const busy = showBusyIndicator(progress.textContent, cancelActiveJob);
+    progress.textContent = tr('Confirm characters and state');
+    let busy;
     try {
         const state = getChatState(context);
         if (subjectName && !Object.hasOwn(state.characters, subjectName)) throw new Error(tr('The selected character no longer exists.'));
-        const prompt = buildAnalysisPrompt({ selectionText, maxScenes: 1, paragraphs, subjectName, extraRequirements,
-            characterState: state.characters, characterReference: await collectCharacterReference(context, scene.messageId),
+        const confirmed = await prepareCharacters(context, scene.messageId, selectionText, subjectName, controller.signal, scene.characterFree);
+        if (!confirmed || controller.signal.aborted || getContext().chatId !== chatId || !overlay.isConnected) return;
+        subjectName = confirmed.subjectName;
+        busy = showBusyIndicator(tr('Analyzing scenes…'), cancelActiveJob);
+        const prompt = buildAnalysisPrompt({ selectionText, maxScenes: 1, paragraphs, subjectName, extraRequirements, sceneOnly: true, characterFree: confirmed.characterFree,
+            characterState: confirmed.characters, characterReference: await collectCharacterReference(context, scene.messageId),
             chatContext: collectChatContext(context, scene.messageId) });
-        const grounding = { characters: state.characters, sourceText: selectionText, subjectName };
+        const grounding = { characters: confirmed.characters, sourceText: selectionText, subjectName, characterFree: confirmed.characterFree };
         let raw = await requestAnalysis(prompt, controller.signal);
         let parsed;
         let errors;
@@ -439,9 +470,10 @@ async function reanalyzeScene(card, scene, index) {
         }
         if (activeJob?.cancelled || getContext().chatId !== chatId || !overlay.isConnected) throw new DOMException('Canceled', 'AbortError');
         const replacement = normalizeAnalysis(parsed, paragraphs, scene.messageId).scenes[0];
-        state.characters = mergeCharacterUpdates(state.characters, parsed.characterUpdates, grounding);
+        replacement.updateWarnings = confirmed.warnings;
+        state.characters = confirmed.characters;
         saveChatState(context, state);
-        Object.assign(scene, replacement, { id: scene.id, style: scene.style, enabled: scene.enabled, subjectName, extraRequirements, analysisSelection: selectionText });
+        Object.assign(scene, replacement, { id: scene.id, style: scene.style, enabled: scene.enabled, subjectName, characterFree: confirmed.characterFree, extraRequirements, analysisSelection: selectionText });
         const newCard = createSceneCard(scene, index);
         newCard.querySelector('.si-enabled').checked = scene.enabled;
         card.replaceWith(newCard);
@@ -449,11 +481,11 @@ async function reanalyzeScene(card, scene, index) {
         progress.textContent = tr('Scene reanalyzed. Previous candidates were cleared.');
     } catch (error) {
         progress.textContent = '';
-        if (error.name !== 'AbortError') { busy.close(); showAnalysisError(error, analysisErrorReport()); }
+        if (error.name !== 'AbortError') { busy?.close(); showAnalysisError(error, analysisErrorReport()); }
     } finally {
         controls.forEach(([element, disabled]) => { element.disabled = disabled; });
         activeJob = null;
-        busy.close();
+        busy?.close();
     }
 }
 

@@ -23,6 +23,7 @@ function harness(responses) {
     const globals = { ...core, ...prompts, AbortController, DOMException, console,
         showBusyIndicator: () => ({ close() {}, update() {} }), cancelActiveJob: () => {},
         showAnalysisError: error => errors.push(error.message), analysisErrorReport: () => ({}),
+        prepareCharacters: async () => ({ characters: structuredClone(state.characters), subjectName: 'Alice', warnings: [], characterFree: false }),
         activeJob: null, tr: value => value, getContext: () => context, getChatState: () => state,
         syncSceneFromCard: () => {}, collectCharacterReference: async () => 'reference', collectChatContext: () => 'context',
         requestAnalysis: async prompt => { requests.push(prompt); return responses(requests.length, globals); },
@@ -36,6 +37,18 @@ function harness(responses) {
 }
 
 const output = name => ({ scenes: [{ title: 'Wave', paragraphIndex: 0, anchorText: 'She waves.', camera: 'medium shot', visibleCharacters: [{ name }], directPrompt: 'A person waves.', booruPrompt: 'solo, waving', negativePrompt: '' }], characterUpdates: [] });
+
+test('scene stage keeps prompts and ignores unrequested state updates', async () => {
+    const h = harness(() => ({ ...output('Alice'), characterUpdates: [{ name: 'Alice', hair: 'invented', evidence: {} }, { name: 'Bob', clothing: 'invented', evidence: {} }] }));
+    await h.run();
+    assert.equal(h.requests.length, 1);
+    assert.equal(h.saves, 1);
+    assert.equal(h.errors.length, 0);
+    assert.equal(h.scene.directPrompt, 'A person waves.');
+    assert.equal(h.scene.updateWarnings.length, 0);
+    assert.equal(h.state.characters.Alice.hair, 'black');
+    assert.equal(h.state.characters.Bob, undefined);
+});
 
 test('reanalysis repairs a wrong subject with original context and replaces only after success', async () => {
     const h = harness(call => output(call === 1 ? 'Bob' : 'Alice'));
@@ -74,6 +87,17 @@ test('canceled reanalysis never saves or replaces its result', async () => {
     assert.equal(h.replacement, undefined);
     assert.equal(h.scene.selectedUrl, 'old.png');
     assert.equal(h.errors.length, 0);
+});
+
+test('canceling character confirmation during reanalysis keeps old candidates and sends no model request', async () => {
+    const h = harness(() => output('Alice'));
+    h.globals.prepareCharacters = async () => null;
+    await h.run();
+    assert.equal(h.requests.length, 0);
+    assert.equal(h.saves, 0);
+    assert.equal(h.scene.selectedUrl, 'old.png');
+    assert.equal(h.replacement, undefined);
+    assert.equal(h.globals.activeJob, null);
 });
 
 

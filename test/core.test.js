@@ -2,9 +2,26 @@
 import assert from 'node:assert/strict';
 import {
     buildImagineCommand, buildSceneMarkdown, coerceAnalysisPayload, composeNegativePrompt, composePromptPrefix, createChatState, createEmptyCharacterState, hasSceneMarkdown, isTemporaryImageUrl, mergeCharacterUpdates, normalizeSettings, stripAllSceneMarkdown, upsertSceneMarkdown,
-    normalizeAnalysis, parseAnalysisResponse, quoteSlashArgument, scenePrompt, splitParagraphs, validateAnalysis, validateCharacterGrounding,
+    normalizeAnalysis, parseAnalysisResponse, quoteSlashArgument, scenePrompt, splitParagraphs, validateAnalysis, validateCharacterGrounding, filterCharacterUpdates,
 } from '../src/core.js';
 import { SYSTEM_PROMPT, buildAnalysisPrompt, buildRepairPrompt } from '../src/prompts.js';
+
+test('bad character updates are skipped independently and never block valid scenes', () => {
+    const grounding = { characters: { Alice: { hair: 'black' } }, sourceText: 'Alice wears a coat.' };
+    const good = { name: 'Alice', clothing: 'coat', evidence: { clothing: 'wears a coat' } };
+    const bad = { name: 'Unknown', hair: 'blond', evidence: {} };
+    const data = { scenes: [validScene()], characterUpdates: [good, bad, null] };
+    assert.deepEqual(validateAnalysis(data, 2, 3, grounding), []);
+    const result = filterCharacterUpdates(data.characterUpdates, grounding);
+    assert.deepEqual(result.accepted, [good]);
+    assert.equal(result.warnings.length, 2);
+    const merged = mergeCharacterUpdates(grounding.characters, result.accepted, grounding);
+    assert.equal(merged.Alice.clothing, 'coat');
+    assert.equal(merged.Alice.hair, 'black');
+    assert.equal(merged.Unknown, undefined);
+    assert.equal(data.scenes[0].directPrompt, validScene().directPrompt);
+    assert.ok(validateAnalysis({ ...data, scenes: [{ ...validScene(), directPrompt: '' }] }, 2, 3, grounding).length);
+});
 
 function validScene() {
     return {
