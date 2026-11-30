@@ -1,4 +1,9 @@
 const ZH_TW = {
+    'Analysis preset': '分析專用 Preset',
+    'Use profile preset': '沿用 Connection Profile 的 Preset',
+    'Unavailable': '無法使用',
+    'Applies to analysis requests only. Choose a Connection Profile to use a separate preset.': '只套用於分析請求。選擇 Connection Profile 後即可獨立指定 Preset。',
+    'The selected analysis preset is unavailable for this profile. Select it again.': '指定的分析 Preset 不存在或不適用於此 Profile，請重新選擇。',
     'Diagnostic report': '診斷報告',
     'Copy diagnostic report': '複製診斷報告',
     'Copied.': '已複製。',

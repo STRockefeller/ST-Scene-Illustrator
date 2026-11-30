@@ -49,6 +49,7 @@ The workspace displays direct and booru-style prompts for review. After confirma
 
 - **Current chat model** uses SillyTavern's native structured generation.
 - **Connection Profile** uses a separate Chat Completion or Text Completion profile while leaving credential management to SillyTavern.
+- With a Connection Profile selected, **Analysis preset** can override its generation preset for analysis requests only. It does not switch the active chat preset or edit the profile. The default follows the profile preset; the extension still controls the analysis output token limit.
 - Invalid, incomplete, or malformed analysis output is repaired once automatically. If the repaired result is still invalid, generation stops before any image request is submitted.
 
 ## Character State

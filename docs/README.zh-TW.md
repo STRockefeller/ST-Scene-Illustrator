@@ -24,6 +24,7 @@
 
 - 「目前聊天模型」使用 SillyTavern 原生 structured generation。
 - 「Connection Profile」可使用獨立的 Chat Completion 或 Text Completion profile；金鑰仍由 SillyTavern 管理。
+- 選擇 Connection Profile 後，可在「分析專用 Preset」獨立選擇同類型的生成參數預設。預設沿用 Profile 的 Preset；指定後只影響分析請求，不切換聊天的 Preset，也不修改 Profile。分析輸出 token 上限仍由擴充功能設定決定。若 Preset 被刪除或切換為不同 API 類型的 Profile，請重新選擇。
 - 無效、過短或格式錯誤的分析結果會自動修復一次，仍不合格則停止而不送出圖像請求。
 
 ## 缺少文字錨點時怎麼辦？

@@ -5,6 +5,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
     enabled: true,
     analysisSource: 'current',
     connectionProfileId: '',
+    analysisPreset: '',
+    analysisPresetApi: '',
     promptStyle: 'direct',
     candidateCount: 4,
     maxScenes: 3,

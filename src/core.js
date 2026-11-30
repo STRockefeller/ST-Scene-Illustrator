@@ -12,6 +12,8 @@ export function normalizeSettings(value = {}) {
         maxAnalysisTokens: clampInteger(value.maxAnalysisTokens, 512, 16000, DEFAULT_SETTINGS.maxAnalysisTokens),
         promptStyle: PROMPT_STYLES[value.promptStyle] ? value.promptStyle : DEFAULT_SETTINGS.promptStyle,
         analysisSource: value.analysisSource === 'profile' ? 'profile' : 'current',
+        analysisPreset: typeof value.analysisPreset === 'string' ? value.analysisPreset : '',
+        analysisPresetApi: ['openai', 'textgenerationwebui'].includes(value.analysisPresetApi) ? value.analysisPresetApi : '',
     };
 }
 

@@ -2,6 +2,9 @@ import { eventSource, event_types, generateRawData, saveSettingsDebounced } from
 import { extension_settings, getContext } from '/scripts/extensions.js';
 import { power_user } from '/scripts/power-user.js';
 import { ConnectionManagerRequestService } from '/scripts/extensions/shared.js';
+import { getPresetManager } from '/scripts/preset-manager.js';
+import { proxies } from '/scripts/openai.js';
+import { sendProfileAnalysis } from './src/analysis-profile.js';
 import { waitWithAbort } from './src/cancellation.js';
 import { SlashCommandAbortController } from '/scripts/slash-commands/SlashCommandAbortController.js';
 import { SlashCommandParser } from '/scripts/slash-commands/SlashCommandParser.js';
@@ -40,7 +43,12 @@ async function mountSettings() {
     const bind = (id, event, callback) => document.querySelector(id)?.addEventListener(event, callback);
     bind('#si_enabled', 'change', event => updateSetting('enabled', event.target.checked));
     bind('#si_analysis_source', 'change', event => { updateSetting('analysisSource', event.target.value); syncSettingsUi(); });
-    bind('#si_profile', 'change', event => updateSetting('connectionProfileId', event.target.value));
+    bind('#si_profile', 'change', event => { updateSetting('connectionProfileId', event.target.value); populateAnalysisPresets(); });
+    bind('#si_analysis_preset', 'change', event => {
+        updateSetting('analysisPreset', event.target.value);
+        updateSetting('analysisPresetApi', analysisProfileApi());
+    });
+    bind('#si_analysis_preset', 'focus', populateAnalysisPresets);
     bind('#si_prompt_style', 'change', event => updateSetting('promptStyle', event.target.value));
     bind('#si_candidate_count', 'change', event => updateSetting('candidateCount', Number(event.target.value)));
     bind('#si_max_scenes', 'change', event => updateSetting('maxScenes', Number(event.target.value)));
@@ -190,7 +198,7 @@ async function analyzeMessage(messageId, selectionText) {
 }
 
 async function requestAnalysis(userPrompt, signal) {
-    const attempt = { attempt: (activeJob?.attempts?.length || 0) + 1, source: settings.analysisSource, maxTokens: settings.maxAnalysisTokens };
+    const attempt = { attempt: (activeJob?.attempts?.length || 0) + 1, source: settings.analysisSource, maxTokens: settings.maxAnalysisTokens, preset: settings.analysisSource === 'profile' ? settings.analysisPreset || '(profile default)' : '(current)' };
     if (activeJob) (activeJob.attempts ??= []).push(attempt);
     try {
         const result = await sendAnalysisRequest(userPrompt, signal);
@@ -211,6 +219,15 @@ async function sendAnalysisRequest(userPrompt, signal) {
         if (!settings.connectionProfileId) throw new Error(tr('Select a Connection Profile first.'));
         const messages = [{ role: 'system', content: SYSTEM_PROMPT }, { role: 'user', content: userPrompt }];
         const profilePrompt = ConnectionManagerRequestService.constructPrompt(messages, settings.connectionProfileId);
+        if (settings.analysisPreset) {
+            const profile = ConnectionManagerRequestService.getProfile(settings.connectionProfileId);
+            const api = ConnectionManagerRequestService.validateProfile(profile);
+            if (settings.analysisPresetApi !== api.selected || !getPresetManager(api.selected)?.getCompletionPresetByName(settings.analysisPreset)) {
+                throw new Error(tr('The selected analysis preset is unavailable for this profile. Select it again.'));
+            }
+            return await waitWithAbort(sendProfileAnalysis({ context: getContext(), profile, api, prompt: profilePrompt,
+                maxTokens: settings.maxAnalysisTokens, presetName: settings.analysisPreset, signal, proxies }), signal);
+        }
         const result = await waitWithAbort(ConnectionManagerRequestService.sendRequest(
             settings.connectionProfileId,
             profilePrompt,
@@ -857,6 +874,7 @@ function populateProfileSelect() {
     const old = settings.connectionProfileId; select.replaceChildren(new Option(tr('Select a profile'), ''));
     try { ConnectionManagerRequestService.getSupportedProfiles().forEach(profile => select.add(new Option(profile.name || profile.id, profile.id))); } catch (error) { console.warn('Scene Illustrator: profiles unavailable', error); }
     select.value = old;
+    populateAnalysisPresets();
 }
 
 function syncSettingsUi() {
@@ -864,6 +882,27 @@ function syncSettingsUi() {
     set('#si_enabled', settings.enabled, 'checked'); set('#si_analysis_source', settings.analysisSource); set('#si_profile', settings.connectionProfileId);
     set('#si_prompt_style', settings.promptStyle); set('#si_candidate_count', settings.candidateCount); set('#si_max_scenes', settings.maxScenes); set('#si_context_messages', settings.contextMessages);
     document.querySelector('#si_profile_row')?.toggleAttribute('hidden', settings.analysisSource !== 'profile');
+    document.querySelector('#si_analysis_preset_row')?.toggleAttribute('hidden', settings.analysisSource !== 'profile');
+    populateAnalysisPresets();
+}
+
+function analysisProfileApi() {
+    try {
+        return ConnectionManagerRequestService.validateProfile(ConnectionManagerRequestService.getProfile(settings.connectionProfileId)).selected;
+    } catch { return ''; }
+}
+
+function populateAnalysisPresets() {
+    const select = document.querySelector('#si_analysis_preset');
+    if (!select) return;
+    const api = analysisProfileApi();
+    select.replaceChildren(new Option(tr('Use profile preset'), ''));
+    for (const name of getPresetManager(api || '__none__')?.getAllPresets() || []) select.add(new Option(name, name));
+    if (settings.analysisPreset && (settings.analysisPresetApi !== api || !Array.from(select.options).some(option => option.value === settings.analysisPreset))) {
+        select.add(new Option(`${settings.analysisPreset} (${tr('Unavailable')})`, settings.analysisPreset));
+    }
+    select.value = settings.analysisPreset;
+    select.disabled = !api;
 }
 
 function updateSetting(key, value) {

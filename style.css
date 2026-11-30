@@ -120,3 +120,4 @@
 .si-error-dialog p { white-space: pre-wrap; overflow-wrap: anywhere; }
 .si-error-dialog textarea { box-sizing: border-box; width: 100%; height: 16rem; margin-top: .6rem; font-family: monospace; resize: vertical; }
 .si-error-actions { display: flex; flex-wrap: wrap; gap: .6rem; margin: 1rem 0; }
+.scene-illustrator-settings [hidden] { display: none !important; }
