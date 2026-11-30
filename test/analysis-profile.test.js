@@ -2,6 +2,23 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { sendProfileAnalysis } from '../src/analysis-profile.js';
 
+test('preset proxy credentials cannot leak into a profile without a proxy', async () => {
+    let payload;
+    const context = { ChatCompletionService: { processRequest: async request => {
+        // Match ST: undefined request fields disappear before preset merging.
+        const overrides = Object.fromEntries(Object.entries(request).filter(([, value]) => value !== undefined));
+        payload = { reverse_proxy: 'https://preset-proxy.test', proxy_password: 'wrong-proxy-key', secret_id: 'preset-key', ...overrides };
+        return {};
+    } } };
+    await sendProfileAnalysis({ context, profile: { model: 'deepseek-flash' }, api: { selected: 'openai', source: 'deepseek' }, prompt: [], maxTokens: 4000, presetName: 'Illustrator', proxies: [] });
+    assert.equal(payload.reverse_proxy, '');
+    assert.equal(payload.proxy_password, '');
+    assert.equal(payload.secret_id, null);
+    assert.equal(payload.chat_completion_source, 'deepseek');
+    await sendProfileAnalysis({ context, profile: { model: 'deepseek-flash', 'secret-id': 'profile-key' }, api: { selected: 'openai', source: 'deepseek' }, prompt: [], maxTokens: 4000, presetName: 'Illustrator', proxies: [] });
+    assert.equal(payload.secret_id, 'profile-key');
+});
+
 test('analysis preset overrides request options while preserving profile connection and messages', async () => {
     const profile = Object.freeze({ preset: 'Chat preset', model: 'analysis-model', proxy: 'Proxy', 'api-url': 'https://example.test', 'secret-id': 'secret-ref', 'prompt-post-processing': 'strict', instruct: 'Template' });
     const prompt = [{ role: 'system', content: 'Analyze only' }, { role: 'user', content: 'Scene' }];

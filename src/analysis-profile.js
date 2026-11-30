@@ -7,8 +7,10 @@ export function sendProfileAnalysis({ context, profile, api, prompt, maxTokens, 
         const request = {
             stream: false, messages: prompt, max_tokens: maxTokens,
             model: profile.model, chat_completion_source: api.source,
-            secret_id: profile['secret-id'], custom_url: profile['api-url'],
-            reverse_proxy: proxy?.url, proxy_password: proxy?.password,
+            secret_id: profile['secret-id'] || null, custom_url: profile['api-url'],
+            // Undefined fields are removed by ST before merging the preset.
+            // Explicit blanks prevent a preset from supplying its own proxy/key.
+            reverse_proxy: proxy?.url || '', proxy_password: proxy?.password || '',
             custom_prompt_post_processing: profile['prompt-post-processing'],
         };
         for (const key of ['vertexai_region', 'zai_endpoint', 'siliconflow_endpoint', 'minimax_endpoint', 'pollinations_endpoint']) request[key] = profile['api-url'];
