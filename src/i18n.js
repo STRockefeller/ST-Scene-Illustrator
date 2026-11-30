@@ -1,4 +1,6 @@
 const ZH_TW = {
+    'Analyze latest state for {name}': '分析「{name}」的最新狀態',
+    'Analyzing latest state for {name}…': '正在參照既有狀態，分析「{name}」的最新變化…',
     'Evidence for {field} does not occur verbatim in the target passage, character reference, or recent context.': 'evidence.{field} 的引用未逐字出現在目標段落、角色參考或近期對話中。',
     'Character update must be an object.': '角色更新必須是 JSON 物件。',
     'Missing or invalid character field: {field}.': '缺少角色欄位或格式錯誤：{field}（必須為字串）。',

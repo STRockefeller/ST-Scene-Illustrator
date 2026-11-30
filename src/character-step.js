@@ -56,11 +56,11 @@ export function showCharacterStep({ characters, subjectName = '', characterFree 
         const previousFocus = document.activeElement;
         const finish = result => { if (finished) return; finished = true; signal?.removeEventListener('abort', abort); if (!result) onCancel?.(); dialog.close(); dialog.remove(); if (previousFocus?.isConnected) previousFocus.focus({ preventScroll: true }); resolve(result); };
         const abort = () => finish(null);
-        button('fa-magnifying-glass', 'Analyze characters and state', async () => {
+        const analyzeButton = button('fa-magnifying-glass', 'Analyze characters and state', async () => {
             if (busy) return;
             busy = true; select.disabled = true; controls.forEach(control => { control.disabled = control !== cancelButton; });
             review.querySelectorAll('input').forEach(input => { input.disabled = true; });
-            status.textContent = tr('Analyzing characters…');
+            status.textContent = select.value && select.value !== '__none__' ? tr('Analyzing latest state for {name}…', { name: select.value }) : tr('Analyzing characters…');
             try {
                 const result = await analyze(draft, select.value);
                 if (finished) return;
@@ -75,16 +75,28 @@ export function showCharacterStep({ characters, subjectName = '', characterFree 
         });
         const cancelButton = button('fa-xmark', 'Cancel task', () => finish(null));
         dialog.addEventListener('cancel', event => { event.preventDefault(); finish(null); });
-        select.addEventListener('change', render);
+        const updateAnalysisLabel = () => {
+            analyzeButton.title = select.value && select.value !== '__none__' ? tr('Analyze latest state for {name}', { name: select.value }) : tr('Analyze characters and state');
+            analyzeButton.setAttribute('aria-label', analyzeButton.title);
+        };
+        select.addEventListener('change', () => { updateAnalysisLabel(); render(); });
         signal?.addEventListener('abort', abort, { once: true });
         if (signal?.aborted) { finish(null); return; }
-        render(); document.body.append(dialog); dialog.showModal();
+        updateAnalysisLabel(); render(); document.body.append(dialog); dialog.showModal();
     });
 }
 
 export async function analyzeCharacterState({ request, characters, sourceText, reference, chatContext, subjectName }) {
+    const selected = subjectName && subjectName !== '__none__' && Object.hasOwn(characters, subjectName) ? subjectName : '';
+    const selectionGuide = selected ? `\n\nUSER-SELECTED EXISTING CHARACTER (authoritative identity): ${JSON.stringify(selected)}\nSELECTED CHARACTER BASELINE:\n${JSON.stringify(characters[selected], null, 2)}\nAnalyze the latest state of this exact existing character only. The user's selection resolves identity even if TARGET PASSAGE uses a pronoun or nickname. Do not rename this identity, create a replacement entry or update another character. Every returned name MUST be ${JSON.stringify(selected)}. Compare the target passage against this baseline: update evidenced changes, fill missing supported facts, preserve unchanged values by returning empty strings. Explicit current target changes override older context and card defaults for unlocked fields. Do not reset current clothing or condition to an older card description. Preserve all locked fields and manual custom facts. Return characterUpdates: [] if nothing changed.` : '';
+    const schema = selected ? { ...CHARACTER_SCHEMA, value: { ...CHARACTER_SCHEMA.value, properties: {
+        characterUpdates: { ...CHARACTER_SCHEMA.value.properties.characterUpdates, maxItems: 1, items: {
+            ...CHARACTER_SCHEMA.value.properties.characterUpdates.items,
+            properties: { ...CHARACTER_SCHEMA.value.properties.characterUpdates.items.properties, name: { type: 'string', enum: [selected] } },
+        } },
+    } } } : CHARACTER_SCHEMA;
     const sources = [sourceText, reference, chatContext].filter(value => typeof value === 'string' && value.trim());
-    const prompt = `TARGET PASSAGE:\n${sourceText}\nCURRENT STATE:\n${JSON.stringify(characters)}\nSELECTED IDENTITY:\n${JSON.stringify(subjectName)}\nCHARACTER REFERENCE (identity and initial visual facts):\n${reference}\nRECENT CONTEXT (established visual state):\n${chatContext}\n\n${CHARACTER_SCHEMA_GUIDE}`;
+    const prompt = `TARGET PASSAGE:\n${sourceText}\nCURRENT STATE:\n${JSON.stringify(selected ? { [selected]: characters[selected] } : characters)}\nSELECTED IDENTITY:\n${JSON.stringify(subjectName)}\nCHARACTER REFERENCE (identity and initial visual facts):\n${reference}\nRECENT CONTEXT (established visual state):\n${chatContext}\n\n${CHARACTER_SCHEMA_GUIDE}${selectionGuide}`;
     // This stage initializes state from all supplied sources. Scene updates elsewhere
     // retain their stricter target-passage grounding.
     const grounding = { characters, sourceText: sources.join('\n\n'), subjectName: subjectName === '__none__' ? '' : subjectName };
@@ -96,7 +108,7 @@ export async function analyzeCharacterState({ request, characters, sourceText, r
     const failedReasons = new Map();
     for (let attempt = 0; attempt < 2; attempt++) {
         try {
-            raw = await request(retryPrompt, CHARACTER_SYSTEM, CHARACTER_SCHEMA);
+            raw = await request(retryPrompt, CHARACTER_SYSTEM, schema);
             const result = parseAnalysisResponse(raw);
             if (!result || !Array.isArray(result.characterUpdates)) throw new Error(tr('The character analysis did not return characterUpdates.'));
             const nextWarnings = [];
@@ -120,7 +132,8 @@ export async function analyzeCharacterState({ request, characters, sourceText, r
             }
             warnings = nextWarnings;
             if (!warnings.length) break;
-            failedNames = invalidNames;
+            failedNames = selected ? new Set([selected]) : invalidNames;
+            if (selected) failedReasons.set(selected, warnings.join('\n'));
         } catch (error) {
             if (error.name === 'AbortError') throw error;
             warnings = [...warnings, tr('Character analysis failed; unsupported updates were skipped: {reason}', { reason: error.message })];
